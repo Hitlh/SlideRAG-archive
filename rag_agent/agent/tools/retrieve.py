@@ -113,6 +113,32 @@ class RetrieveTool(Tool):
         chunks = data.get("chunks") if isinstance(data.get("chunks"), list) else []
         references = data.get("references") if isinstance(data.get("references"), list) else []
 
+        image_chunks = []
+        for chunk in chunks:
+            if not isinstance(chunk, dict):
+                continue
+            content = chunk.get("content")
+            if not isinstance(content, str):
+                continue
+            if not RetrieveTool._is_image_analysis_chunk(content):
+                continue
+
+            image_item = {
+                "chunk_type": "image_analysis",
+                "is_image": True,
+                "content": content,
+            }
+            if "chunk_id" in chunk:
+                image_item["chunk_id"] = chunk.get("chunk_id")
+            if "reference_id" in chunk:
+                image_item["reference_id"] = chunk.get("reference_id")
+
+            image_path = RetrieveTool._extract_image_path(content)
+            if image_path:
+                image_item["image_path"] = image_path
+
+            image_chunks.append(image_item)
+
         def _pick(item: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
             return {k: item.get(k) for k in keys if k in item}
 
@@ -125,6 +151,7 @@ class RetrieveTool(Tool):
                 "entities": len(entities),
                 "relationships": len(relationships),
                 "chunks": len(chunks),
+                "image_chunks": len(image_chunks),
                 "references": len(references),
             },
             "evidence": {
@@ -161,6 +188,7 @@ class RetrieveTool(Tool):
                     for c in chunks
                     if isinstance(c, dict)
                 ],
+                "image_chunks": image_chunks,
                 "references": [
                     _pick(ref, ("reference_id", "file_path"))
                     for ref in references
@@ -169,3 +197,20 @@ class RetrieveTool(Tool):
             },
             "metadata": raw.get("metadata", {}),
         }
+
+    @staticmethod
+    def _is_image_analysis_chunk(content: str) -> bool:
+        lowered = content.lower()
+        required_signals = ("image content analysis", "image path")
+        if all(signal in lowered for signal in required_signals):
+            return True
+        return "visual analysis:" in lowered and "image path:" in lowered
+
+    @staticmethod
+    def _extract_image_path(content: str) -> str | None:
+        for line in content.splitlines():
+            stripped = line.strip()
+            if stripped.lower().startswith("image path:"):
+                value = stripped.split(":", 1)[1].strip() if ":" in stripped else ""
+                return value or None
+        return None

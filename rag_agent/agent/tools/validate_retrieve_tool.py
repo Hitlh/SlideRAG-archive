@@ -12,6 +12,11 @@ import json
 from rag_agent.agent.tools.retrieve import RetrieveTool
 
 
+class _FakeQueryParam:
+    def __init__(self, **kwargs) -> None:
+        self.kwargs = kwargs
+
+
 class _FakeLightRAG:
     async def aquery_data(self, query: str, param) -> dict:
         _ = param  # only to mirror signature
@@ -36,6 +41,12 @@ class _FakeLightRAG:
                         "file_path": "demo.pdf",
                         "chunk_id": "chunk-1",
                         "reference_id": "[1]",
+                    },
+                    {
+                        "content": "\nImage Content Analysis:\nImage Path: /tmp/demo-image.jpg\nCaptions: None\nFootnotes: None\n\nVisual Analysis: A chart image about retrieval pipeline.",
+                        "file_path": "demo.pdf",
+                        "chunk_id": "chunk-2",
+                        "reference_id": "[1]",
                     }
                 ],
                 "references": [{"reference_id": "[1]", "file_path": "demo.pdf"}],
@@ -50,13 +61,18 @@ class _FakeRAG:
 
 
 async def main() -> None:
+    RetrieveTool._get_query_param_cls = staticmethod(lambda: _FakeQueryParam)
     tool = RetrieveTool(rag=_FakeRAG(), mode="hybrid", top_k=3, chunk_top_k=3)
     result = await tool.execute(query="what is rag")
     parsed = json.loads(result)
 
     assert parsed["status"] == "success"
-    assert parsed["counts"]["chunks"] == 1
+    assert parsed["counts"]["chunks"] == 2
+    assert parsed["counts"]["image_chunks"] == 1
     assert parsed["evidence"]["entities"][0]["entity_name"] == "RAG"
+    assert parsed["evidence"]["image_chunks"][0]["is_image"] is True
+    assert parsed["evidence"]["image_chunks"][0]["chunk_type"] == "image_analysis"
+    assert parsed["evidence"]["image_chunks"][0]["image_path"] == "/tmp/demo-image.jpg"
 
     print("RETRIEVE_TOOL_TEST: PASS")
     print(result)

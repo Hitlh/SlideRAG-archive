@@ -14,7 +14,7 @@ from rag_agent.llm.base import LLMProvider
 from .context import ContextBuilder
 from .memory import MinimalMemoryController
 from .session import Session, SessionManager
-from .tools import RetrieveTool, ToolRegistry
+from .tools import ImageUnderstandTool, RetrieveTool, ToolRegistry
 
 
 @dataclass
@@ -103,6 +103,7 @@ class AgentLoop:
                 chunk_top_k=self.retrieve_config.get("chunk_top_k"),
             )
         )
+        self.tools.register(ImageUnderstandTool(rag=self.rag))
 
     async def process_message(
         self,
