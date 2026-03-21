@@ -12,6 +12,7 @@ from typing import Any
 from rag_agent.llm.base import LLMProvider
 
 from .context import ContextBuilder
+from .memory import MinimalMemoryController
 from .session import Session, SessionManager
 from .tools import RetrieveTool, ToolRegistry
 
@@ -37,6 +38,9 @@ class AgentLoop:
         max_iterations: int = 8,
         max_tool_calls: int = 8,
         max_history_messages: int = 200,
+        memory_max_prompt_tokens: int = 65536,
+        memory_reserved_response_tokens: int = 2048,
+        tokenizer: Any | None = None,
         temperature: float = 0.2,
         max_tokens: int = 2048,
         rag: Any | None = None,
@@ -52,6 +56,8 @@ class AgentLoop:
         self.max_iterations = max_iterations
         self.max_tool_calls = max_tool_calls
         self.max_history_messages = max_history_messages
+        self.memory_max_prompt_tokens = memory_max_prompt_tokens
+        self.memory_reserved_response_tokens = memory_reserved_response_tokens
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.retrieve_config = dict(retrieve_config or {})
@@ -59,8 +65,33 @@ class AgentLoop:
         self.context = context or ContextBuilder()
         self.tools = tools or ToolRegistry()
         self.sessions = sessions or SessionManager(self.workspace)
+        self.memory = self._build_memory_controller(tokenizer=tokenizer)
         if tools is None:
             self._register_default_tools()
+
+    def _build_memory_controller(self, tokenizer: Any | None) -> MinimalMemoryController | None:
+        """Build minimal token-based memory controller when tokenizer and budget are available."""
+        if not isinstance(self.memory_max_prompt_tokens, int) or self.memory_max_prompt_tokens <= 0:
+            return None
+
+        resolved_tokenizer = tokenizer or self._resolve_tokenizer_from_rag()
+        if resolved_tokenizer is None:
+            return None
+
+        return MinimalMemoryController(
+            tokenizer=resolved_tokenizer,
+            max_prompt_tokens=self.memory_max_prompt_tokens,
+            reserved_response_tokens=self.memory_reserved_response_tokens,
+        )
+
+    def _resolve_tokenizer_from_rag(self) -> Any | None:
+        """Resolve tokenizer from rag.lightrag.tokenizer safely."""
+        if self.rag is None:
+            return None
+        lightrag = getattr(self.rag, "lightrag", None)
+        if lightrag is None:
+            return None
+        return getattr(lightrag, "tokenizer", None)
 
     def _register_default_tools(self) -> None:
         """Register default RAG tools for MVP."""
@@ -95,6 +126,13 @@ class AgentLoop:
         history_messages = history
         if history_messages is None:
             history_messages = session.get_history(max_messages=self.max_history_messages)
+
+        if self.memory is not None:
+            history_messages = self.memory.trim_history(
+                history_messages,
+                system_prompt=self.context.build_system_prompt(),
+                current_message=user_message,
+            )
         
         messages = self.context.build_messages(
             history=history_messages,

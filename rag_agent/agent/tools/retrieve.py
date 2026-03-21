@@ -135,8 +135,6 @@ class RetrieveTool(Tool):
                             "entity_name",
                             "entity_type",
                             "description",
-                            "source_id",
-                            "file_path",
                             "reference_id",
                         ),
                     )
@@ -152,8 +150,6 @@ class RetrieveTool(Tool):
                             "description",
                             "keywords",
                             "weight",
-                            "source_id",
-                            "file_path",
                             "reference_id",
                         ),
                     )
@@ -161,7 +157,7 @@ class RetrieveTool(Tool):
                     if isinstance(r, dict)
                 ],
                 "chunks": [
-                    _pick(c, ("content", "file_path", "chunk_id", "reference_id"))
+                    _pick(c, ("content", "chunk_id", "reference_id"))
                     for c in chunks
                     if isinstance(c, dict)
                 ],

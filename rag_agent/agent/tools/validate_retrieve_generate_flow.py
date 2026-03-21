@@ -174,7 +174,7 @@ async def main() -> None:
     if not api_key:
         raise SystemExit("Missing OPENAI_API_KEY or LLM_BINDING_API_KEY")
 
-    question = os.getenv("TEST_QUESTION", "请帮我总结这个文档的内容").strip()
+    question = os.getenv("TEST_QUESTION", "详细解释一下位图和矢量图的区别").strip()
     rag = _build_rag(
         api_key=api_key,
         base_url=base_url,
