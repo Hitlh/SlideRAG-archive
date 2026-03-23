@@ -159,6 +159,66 @@ class ProcessorMixin:
         cache_str = json.dumps(cache_data, sort_keys=True, ensure_ascii=False)
         return hashlib.md5(cache_str.encode()).hexdigest()
 
+    async def _get_cached_hidden_expand(
+        self,
+        cache_key: str,
+    ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]] | None:
+        """
+        Get cached hidden-information expansion result if available and valid.
+
+        Returns:
+            Tuple[List[Dict[str, Any]], Dict[str, Any]] | None
+        """
+        if not hasattr(self, "hidden_expand_cache") or self.hidden_expand_cache is None:
+            return None
+
+        try:
+            cached_data = await self.hidden_expand_cache.get_by_id(cache_key)
+            if not cached_data:
+                return None
+            enriched_content = cached_data.get("enriched_content")
+            hidden_expand_report = cached_data.get("hidden_expand_report")
+            if isinstance(enriched_content, list) and isinstance(
+                hidden_expand_report, dict
+            ):
+                self.logger.debug(
+                    f"Found valid cached hidden expansion for key: {cache_key}"
+                )
+                return enriched_content, hidden_expand_report
+
+            self.logger.debug(
+                f"Hidden expansion cache incomplete - missing content/report: {cache_key}"
+            )
+            return None
+        except Exception as e:
+            self.logger.warning(f"Error accessing hidden expansion cache: {e}")
+            return None
+
+    async def _store_cached_hidden_expand(
+        self,
+        cache_key: str,
+        enriched_content: List[Dict[str, Any]],
+        hidden_expand_report: Dict[str, Any],
+    ) -> None:
+        """Store hidden-information expansion result in cache."""
+        if not hasattr(self, "hidden_expand_cache") or self.hidden_expand_cache is None:
+            return
+
+        try:
+            cache_data = {
+                cache_key: {
+                    "enriched_content": enriched_content,
+                    "hidden_expand_report": hidden_expand_report,
+                    "cached_at": time.time(),
+                    "cache_version": "1.0",
+                }
+            }
+            await self.hidden_expand_cache.upsert(cache_data)
+            await self.hidden_expand_cache.index_done_callback()
+            self.logger.info(f"Stored hidden expansion in cache: {cache_key}")
+        except Exception as e:
+            self.logger.warning(f"Error storing hidden expansion to cache: {e}")
+
     async def _get_cached_page_topics(
         self,
         cache_key: str,
@@ -379,6 +439,405 @@ class ProcessorMixin:
                 f"Vision model description failed for image {img_path}: {e}"
             )
             return ""
+
+    def _build_hidden_info_page_buckets(
+        self, content_list: List[Dict[str, Any]]
+    ) -> Dict[int, List[Tuple[int, Dict[str, Any]]]]:
+        """Group content blocks by page while preserving source block index."""
+        page_buckets: Dict[int, List[Tuple[int, Dict[str, Any]]]] = {}
+        for idx, item in enumerate(content_list):
+            if not isinstance(item, dict):
+                continue
+            page_idx = item.get("page_idx")
+            if page_idx is None:
+                continue
+            try:
+                page_key = int(page_idx)
+            except (TypeError, ValueError):
+                continue
+            page_buckets.setdefault(page_key, []).append((idx, item))
+        return page_buckets
+
+    def _compute_hidden_info_features(
+        self, page_items: List[Tuple[int, Dict[str, Any]]]
+    ) -> Dict[str, float]:
+        """Compute page-level hidden-information features with values in [0, 1]."""
+        text_units: List[str] = []
+        list_item_lengths: List[int] = []
+        visual_count = 0
+
+        for _, item in page_items:
+            content_type = item.get("type")
+            if content_type in ["image", "table", "equation"]:
+                visual_count += 1
+
+            if content_type in ["text", "expanded_text"]:
+                text = item.get("text", "")
+                if isinstance(text, str) and text.strip():
+                    parts = [p.strip() for p in re.split(r"[\n.。；;!?！？]", text) if p.strip()]
+                    text_units.extend(parts if parts else [text.strip()])
+            elif content_type == "list" and item.get("sub_type") == "text":
+                list_items = item.get("list_items", [])
+                if isinstance(list_items, list):
+                    for li in list_items:
+                        if isinstance(li, str) and li.strip():
+                            clean_item = li.strip()
+                            text_units.append(clean_item)
+                            list_item_lengths.append(len(clean_item))
+
+        n_units = len(text_units)
+        if n_units == 0:
+            return {
+                "short_text_ratio": 0.0,
+                "bullet_density": 0.0,
+                "avg_item_len_low": 0.0,
+                "visual_text_gap": 0.0,
+                "hidden_score": 0.0,
+            }
+
+        short_threshold = 18
+        short_count = sum(1 for unit in text_units if len(unit) <= short_threshold)
+        short_text_ratio = short_count / n_units
+
+        list_count = len(list_item_lengths)
+        bullet_density = list_count / n_units
+        has_list_signal = list_count > 0
+
+        if list_count == 0:
+            avg_item_len_low = 0.0
+        else:
+            avg_list_len = sum(list_item_lengths) / list_count
+            avg_item_len_low = max(0.0, min(1.0, (24.0 - avg_list_len) / 24.0))
+
+        text_chars = sum(len(unit) for unit in text_units)
+        if visual_count == 0:
+            visual_text_gap = 0.0
+        else:
+            chars_per_visual = text_chars / max(visual_count, 1)
+            visual_text_gap = max(0.0, min(1.0, (180.0 - chars_per_visual) / 180.0))
+        has_visual_signal = visual_count > 0
+
+        # Adaptive weighting: only include features that are applicable on this page.
+        # This avoids unfair penalties when a page has no list blocks or no visual blocks.
+        base_weights = {
+            "bullet_density": 0.25,
+            "short_text_ratio": 0.35,
+            "avg_item_len_low": 0.20,
+            "visual_text_gap": 0.20,
+        }
+        feature_values = {
+            "bullet_density": bullet_density,
+            "short_text_ratio": short_text_ratio,
+            "avg_item_len_low": avg_item_len_low,
+            "visual_text_gap": visual_text_gap,
+        }
+        feature_available = {
+            "bullet_density": has_list_signal,
+            "short_text_ratio": True,
+            "avg_item_len_low": has_list_signal,
+            "visual_text_gap": has_visual_signal,
+        }
+
+        weighted_sum = 0.0
+        available_weight_sum = 0.0
+        total_weight = sum(base_weights.values())
+        for name, weight in base_weights.items():
+            if feature_available[name]:
+                weighted_sum += weight * feature_values[name]
+                available_weight_sum += weight
+
+        if available_weight_sum <= 0:
+            hidden_score = 0.0
+        else:
+            adaptive_score = weighted_sum / available_weight_sum
+            # Mild regularization: fewer available signals should be slightly conservative,
+            # but should not dominate the score.
+            availability_ratio = available_weight_sum / total_weight
+            hidden_score = adaptive_score * (0.75 + 0.25 * availability_ratio)
+            hidden_score = max(0.0, min(1.0, hidden_score))
+
+        return {
+            "short_text_ratio": float(short_text_ratio),
+            "bullet_density": float(bullet_density),
+            "avg_item_len_low": float(avg_item_len_low),
+            "visual_text_gap": float(visual_text_gap),
+            "feature_available": feature_available,
+            "hidden_score": float(hidden_score),
+        }
+
+    def detect_hidden_info_candidates(
+        self,
+        content_list: List[Dict[str, Any]],
+        score_threshold: float = 0.55,
+        max_items_per_page: int = 3,
+    ) -> List[Dict[str, Any]]:
+        """Detect likely hidden-information snippets using rule-based scoring."""
+        page_buckets = self._build_hidden_info_page_buckets(content_list)
+        results: List[Dict[str, Any]] = []
+
+        for page_idx in sorted(page_buckets.keys()):
+            page_items = page_buckets[page_idx]
+            feature_scores = self._compute_hidden_info_features(page_items)
+            hidden_score = feature_scores["hidden_score"]
+
+            if hidden_score < score_threshold:
+                continue
+
+            reason_values = {
+                "short_text_ratio": feature_scores["short_text_ratio"],
+                "bullet_density": feature_scores["bullet_density"],
+                "avg_item_len_low": feature_scores["avg_item_len_low"],
+                "visual_text_gap": feature_scores["visual_text_gap"],
+            }
+            feature_available = feature_scores.get("feature_available", {})
+            reasons = [
+                name
+                for name, _ in sorted(
+                    [
+                        (k, v)
+                        for k, v in reason_values.items()
+                        if feature_available.get(k, True)
+                    ],
+                    key=lambda kv: kv[1],
+                    reverse=True,
+                )[:3]
+            ]
+
+            candidates: List[Dict[str, Any]] = []
+            for block_idx, item in page_items:
+                content_type = item.get("type")
+
+                if content_type in ["text", "expanded_text"]:
+                    source_text = item.get("text", "")
+                    if isinstance(source_text, str) and source_text.strip():
+                        candidates.append(
+                            {
+                                "source_block_idx": int(block_idx),
+                                "source_text": source_text.strip(),
+                                "priority": max(
+                                    0.0,
+                                    min(1.0, (40.0 - len(source_text.strip())) / 40.0),
+                                ),
+                            }
+                        )
+                elif content_type == "list" and item.get("sub_type") == "text":
+                    list_items = item.get("list_items", [])
+                    if isinstance(list_items, list):
+                        joined = "\n".join(
+                            [x.strip() for x in list_items if isinstance(x, str) and x.strip()]
+                        )
+                        if joined.strip():
+                            candidates.append(
+                                {
+                                    "source_block_idx": int(block_idx),
+                                    "source_text": joined.strip(),
+                                    "priority": max(
+                                        0.0,
+                                        min(1.0, (40.0 - len(joined.strip())) / 40.0),
+                                    ),
+                                }
+                            )
+
+            # Prefer terse snippets and keep at most max_items_per_page.
+            candidates.sort(key=lambda x: x["priority"], reverse=True)
+            candidates = candidates[: max(1, int(max_items_per_page))]
+            if not candidates:
+                continue
+
+            results.append(
+                {
+                    "page_idx": page_idx,
+                    "hidden_score": hidden_score,
+                    "reasons": reasons,
+                    "features": feature_scores,
+                    "candidates": candidates,
+                }
+            )
+
+        return results
+
+    def _parse_hidden_expand_response(
+        self, response: str, fallback_text: str
+    ) -> Tuple[str, float]:
+        """Parse JSON response for hidden-information expansion."""
+        if not response:
+            return fallback_text, 0.5
+
+        cleaned = str(response).strip()
+        parsed: Any = None
+        try:
+            parsed = json.loads(cleaned)
+        except json.JSONDecodeError:
+            start = cleaned.find("{")
+            end = cleaned.rfind("}")
+            if start != -1 and end != -1 and end > start:
+                try:
+                    parsed = json.loads(cleaned[start : end + 1])
+                except Exception:
+                    parsed = None
+
+        expanded_text = ""
+        confidence = 0.5
+
+        if isinstance(parsed, dict):
+            expanded_text = str(
+                parsed.get("expanded_text")
+                or parsed.get("expansion")
+                or parsed.get("text")
+                or ""
+            ).strip()
+            raw_conf = parsed.get("confidence", 0.5)
+            try:
+                confidence = float(raw_conf)
+            except (TypeError, ValueError):
+                confidence = 0.5
+        else:
+            expanded_text = cleaned.splitlines()[0].strip() if cleaned else ""
+
+        if not expanded_text:
+            expanded_text = fallback_text
+
+        confidence = max(0.0, min(1.0, confidence))
+        return expanded_text, confidence
+
+    async def enrich_hidden_information(
+        self,
+        content_list: List[Dict[str, Any]],
+        score_threshold: float = 0.55,
+        max_items_per_page: int = 3,
+        use_llm: bool = True,
+        max_chars: int = 1200,
+        cache_key: str | None = None,
+    ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+        """Detect terse slide snippets and append grounded expanded_text blocks."""
+        report: Dict[str, Any] = {
+            "enabled": bool(use_llm),
+            "score_threshold": float(score_threshold),
+            "max_items_per_page": int(max_items_per_page),
+            "candidate_pages": 0,
+            "candidate_blocks": 0,
+            "expanded_blocks": 0,
+            "avg_hidden_score": 0.0,
+            "status": "skipped",
+        }
+
+        if not content_list:
+            report["status"] = "empty_content"
+            return content_list, report
+
+        effective_use_llm = (
+            bool(use_llm)
+            and hasattr(self, "llm_model_func")
+            and self.llm_model_func is not None
+        )
+        report["enabled"] = effective_use_llm
+        if not effective_use_llm:
+            report["status"] = "llm_unavailable"
+            return content_list, report
+        effective_cache_key = cache_key or getattr(self, "_latest_parse_cache_key", None)
+        if effective_cache_key:
+            cached_expand = await self._get_cached_hidden_expand(
+                cache_key=effective_cache_key
+            )
+            if cached_expand is not None:
+                cached_content, cached_report = cached_expand
+                report_from_cache = dict(cached_report)
+                report_from_cache["status"] = "cached"
+                self.logger.info(f"Using hidden expansion in cache: {cache_key}")
+                return cached_content, report_from_cache
+
+        detections = self.detect_hidden_info_candidates(
+            content_list=content_list,
+            score_threshold=score_threshold,
+            max_items_per_page=max_items_per_page,
+        )
+
+        if not detections:
+            report["status"] = "no_candidates"
+            return content_list, report
+
+        page_buckets = self._build_hidden_info_page_buckets(content_list)
+        enriched_content = list(content_list)
+
+        report["candidate_pages"] = len(detections)
+        report["candidate_blocks"] = sum(len(d["candidates"]) for d in detections)
+        report["avg_hidden_score"] = sum(d["hidden_score"] for d in detections) / max(
+            len(detections), 1
+        )
+
+        for detection in detections:
+            page_idx = detection["page_idx"]
+            page_items = page_buckets.get(page_idx, [])
+            page_context_units: List[str] = []
+            for _, item in page_items:
+                if item.get("type") in ["text", "expanded_text"]:
+                    txt = item.get("text", "")
+                    if isinstance(txt, str) and txt.strip():
+                        page_context_units.append(txt.strip())
+                elif item.get("type") == "list" and item.get("sub_type") == "text":
+                    li = item.get("list_items", [])
+                    if isinstance(li, list):
+                        page_context_units.extend(
+                            [x.strip() for x in li if isinstance(x, str) and x.strip()]
+                        )
+
+            page_context = "\n".join(page_context_units)
+            if len(page_context) > max_chars:
+                page_context = page_context[:max_chars]
+
+            for candidate in detection["candidates"]:
+                source_text = candidate["source_text"]
+                source_block_idx = candidate["source_block_idx"]
+                prompt = PROMPTS["HIDDEN_EXPAND_PROMPT"].format(
+                    page_idx=page_idx,
+                    source_text=source_text,
+                    page_context=page_context,
+                )
+
+                try:
+                    response = await self._call_llm_model(
+                        prompt,
+                        system_prompt=PROMPTS["HIDDEN_EXPAND_SYSTEM"],
+                    )
+                    expanded_text, confidence = self._parse_hidden_expand_response(
+                        response, source_text
+                    )
+                except Exception as e:
+                    self.logger.warning(
+                        f"Hidden-information expansion failed on page {page_idx}: {e}"
+                    )
+                    continue
+
+                if not expanded_text.strip():
+                    continue
+
+                enriched_content.append(
+                    {
+                        "type": "expanded_text",
+                        "text": expanded_text.strip(),
+                        "page_idx": int(page_idx),
+                        "source_page": int(page_idx),
+                        "source_block_idx": int(source_block_idx),
+                        "confidence": float(confidence),
+                        "hidden_score": float(detection["hidden_score"]),
+                        "reasons": detection["reasons"],
+                        "expansion_mode": "grounded",
+                    }
+                )
+                report["expanded_blocks"] += 1
+
+        report["status"] = (
+            "expanded" if report["expanded_blocks"] > 0 else "no_expansion_generated"
+        )
+
+        if effective_cache_key:
+            await self._store_cached_hidden_expand(
+                cache_key=effective_cache_key,
+                enriched_content=enriched_content,
+                hidden_expand_report=report,
+            )
+
+        return enriched_content, report
 
     async def extract_page_topics(
         self,
@@ -834,11 +1293,21 @@ class ProcessorMixin:
         if not hasattr(self, "parse_cache") or self.parse_cache is None:
             return None
 
+        cache_file = getattr(self.parse_cache, "_file_name", "unknown")
+        cache_workspace = getattr(self.parse_cache, "workspace", "")
+        lightrag_working_dir = getattr(getattr(self, "lightrag", None), "working_dir", "unknown")
+
         try:
             cached_data = await self.parse_cache.get_by_id(cache_key)
             if not cached_data:
+                self.logger.debug(
+                    "Parse cache miss: key=%s workspace=%s file=%s lightrag_working_dir=%s",
+                    cache_key,
+                    cache_workspace,
+                    cache_file,
+                    lightrag_working_dir,
+                )
                 return None
-
             # Check file modification time
             current_mtime = file_path.stat().st_mtime
             cached_mtime = cached_data.get("mtime", 0)
@@ -883,6 +1352,13 @@ class ProcessorMixin:
                 self.logger.debug(
                     f"Found valid cached parsing result for key: {cache_key}"
                 )
+                self.logger.info(
+                    "Parse cache hit: key=%s workspace=%s file=%s lightrag_working_dir=%s",
+                    cache_key,
+                    cache_workspace,
+                    cache_file,
+                    lightrag_working_dir,
+                )
                 return content_list, doc_id
             else:
                 self.logger.debug(
@@ -917,6 +1393,10 @@ class ProcessorMixin:
         """
         if not hasattr(self, "parse_cache") or self.parse_cache is None:
             return
+
+        cache_file = getattr(self.parse_cache, "_file_name", "unknown")
+        cache_workspace = getattr(self.parse_cache, "workspace", "")
+        lightrag_working_dir = getattr(getattr(self, "lightrag", None), "working_dir", "unknown")
 
         try:
             # Get file modification time
@@ -960,6 +1440,13 @@ class ProcessorMixin:
             # Ensure data is persisted to disk
             await self.parse_cache.index_done_callback()
             self.logger.info(f"Stored parsing result in cache: {cache_key}")
+            self.logger.info(
+                "Parse cache write: key=%s workspace=%s file=%s lightrag_working_dir=%s",
+                cache_key,
+                cache_workspace,
+                cache_file,
+                lightrag_working_dir,
+            )
         except Exception as e:
             self.logger.warning(f"Error storing to parse cache: {e}")
 
@@ -1000,6 +1487,7 @@ class ProcessorMixin:
 
         # Generate cache key based on file and configuration
         cache_key = self._generate_cache_key(file_path, parse_method, **kwargs)
+        self._latest_parse_cache_key = cache_key
 
         # Check cache first
         cached_result = await self._get_cached_result(
@@ -2176,7 +2664,6 @@ class ProcessorMixin:
             file_path, output_dir, parse_method, display_stats, **kwargs
         )
 
-        print(f"Parsed content list: {content_list}")
         # Use provided doc_id or fall back to content-based doc_id
         if doc_id is None:
             doc_id = content_based_doc_id
@@ -2290,9 +2777,35 @@ class ProcessorMixin:
             display_stats=display_stats,
             **kwargs,
         )
-
-        if doc_id is None:
+        auto_doc_id = doc_id is None
+        if auto_doc_id:
             doc_id = content_based_doc_id
+
+        hidden_expand_report: Dict[str, Any] = {
+            "enabled": False,
+            "status": "disabled",
+            "expanded_blocks": 0,
+        }
+        if getattr(self.config, "enable_hidden_expansion", True):
+            parse_cache_key = getattr(self, "_latest_parse_cache_key", None)
+            content_list, hidden_expand_report = await self.enrich_hidden_information(
+                content_list=content_list,
+                score_threshold=float(
+                    getattr(self.config, "hidden_expand_score_threshold", 0.55)
+                ),
+                max_items_per_page=int(
+                    getattr(self.config, "hidden_expand_max_items_per_page", 3)
+                ),
+                use_llm=bool(getattr(self.config, "hidden_expand_use_llm", True)),
+                max_chars=int(getattr(self.config, "hidden_expand_max_chars", 1200)),
+                cache_key=parse_cache_key,
+            )
+
+            if auto_doc_id and hidden_expand_report.get("expanded_blocks", 0) > 0:
+                doc_id = self._generate_content_based_doc_id(content_list)
+                self.logger.info(
+                    "Recomputed content-based doc_id after hidden-info expansion"
+                )
 
         topics = await self.extract_page_topics(
             content_list,
@@ -2341,6 +2854,7 @@ class ProcessorMixin:
             "topics_count": len(topics),
             "multimodal_count": len(multimodal_items),
             "text_content_length": len(text_content),
+            "hidden_expand_report": hidden_expand_report,
             "status": "completed",
         }
 

@@ -96,6 +96,9 @@ class RAGAnything(QueryMixin, ProcessorMixin, BatchMixin):
     page_topics_cache: Optional[Any] = field(default=None, init=False)
     """Page topics cache storage using LightRAG KV storage."""
 
+    hidden_expand_cache: Optional[Any] = field(default=None, init=False)
+    """Hidden information expansion cache storage using LightRAG KV storage."""
+
     _parser_installation_checked: bool = field(default=False, init=False)
     """Flag to track if parser installation has been checked."""
 
@@ -307,6 +310,20 @@ class RAGAnything(QueryMixin, ProcessorMixin, BatchMixin):
                         )
                         await self.page_topics_cache.initialize()
 
+                    if self.hidden_expand_cache is None:
+                        self.logger.info(
+                            "Initializing hidden expansion cache for pre-provided LightRAG instance"
+                        )
+                        self.hidden_expand_cache = (
+                            self.lightrag.key_string_value_json_storage_cls(
+                                namespace="hidden_expand_cache",
+                                workspace=self.lightrag.workspace,
+                                global_config=self.lightrag.__dict__,
+                                embedding_func=self.embedding_func,
+                            )
+                        )
+                        await self.hidden_expand_cache.initialize()
+
                     # Initialize processors if not already done
                     if not self.modal_processors:
                         self._initialize_processors()
@@ -378,11 +395,22 @@ class RAGAnything(QueryMixin, ProcessorMixin, BatchMixin):
                 )
                 await self.page_topics_cache.initialize()
 
+                # Initialize hidden expansion cache storage using LightRAG's KV storage
+                self.hidden_expand_cache = (
+                    self.lightrag.key_string_value_json_storage_cls(
+                        namespace="hidden_expand_cache",
+                        workspace=self.lightrag.workspace,
+                        global_config=self.lightrag.__dict__,
+                        embedding_func=self.embedding_func,
+                    )
+                )
+                await self.hidden_expand_cache.initialize()
+
                 # Initialize processors after LightRAG is ready
                 self._initialize_processors()
 
                 self.logger.info(
-                    "LightRAG, parse cache, and multimodal processors initialized"
+                    "LightRAG, parse/page topic/hidden expansion caches, and multimodal processors initialized"
                 )
                 return {"success": True}
 
@@ -430,6 +458,11 @@ class RAGAnything(QueryMixin, ProcessorMixin, BatchMixin):
             if self.page_topics_cache is not None:
                 tasks.append(self.page_topics_cache.finalize())
                 self.logger.debug("Scheduled page topics cache finalization")
+
+            # Finalize hidden expansion cache if it exists
+            if self.hidden_expand_cache is not None:
+                tasks.append(self.hidden_expand_cache.finalize())
+                self.logger.debug("Scheduled hidden expansion cache finalization")
 
             # Finalize LightRAG storages if LightRAG is initialized
             if self.lightrag is not None:

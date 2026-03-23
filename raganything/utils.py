@@ -29,10 +29,12 @@ def separate_content(
     multimodal_items: List[Dict[str, Any]] = []
     page_texts: Dict[int, List[str]] = {}
 
+    text_like_types = {"text", "expanded_text"}
+
     for item in content_list:
         content_type = item.get("type", "text")
 
-        if content_type == "text":
+        if content_type in text_like_types:
             # Text content
             text = item.get("text", "")
             if text.strip():

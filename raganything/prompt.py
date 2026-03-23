@@ -360,3 +360,34 @@ PROMPTS["PAGE_TOPIC_SYSTEM"] = (
 PROMPTS[
     "PAGE_TOPIC_PROMPT"
 ] = """You receive the plain text extracted from one slide page. Return only JSON in this format:\n{{\n  \"page_idx\": <int>,\n  \"topic\": \"<short topic string>\"\n}}\n\nGuidelines:\n- Prefer existing page titles if they appear in the content.\n- If no clear title, infer a 2-10 word noun phrase that best summarizes the page.\n- Avoid explanations, numbering, or extra keys.\n- If you cannot find a meaningful topic, fall back to: {fallback_topic}.\n\nPage index: {page_idx}\nPage text (truncated):\n{page_content}\n"""
+
+# Hidden information expansion prompts (grounded mode only)
+PROMPTS["HIDDEN_EXPAND_SYSTEM"] = (
+    "You are a careful teaching assistant for slide notes expansion. "
+    "Expand terse slide text into grounded explanatory text using ONLY provided content context. "
+    "Do not invent facts beyond the page context."
+)
+
+PROMPTS[
+    "HIDDEN_EXPAND_PROMPT"
+] = """You receive one terse source snippet from a slide and its page context.
+Return only JSON in the format:
+{{
+    "expanded_text": "<expanded explanation in Chinese>",
+    "confidence": <float between 0 and 1>
+}}
+
+Rules:
+- Grounded mode only: rely on the provided page context and source snippet.
+- Keep key terms from source snippet.
+- Add clarifying explanation that helps retrieval.
+- Do not add external numbers, references, or facts not present in context.
+- If context is insufficient, keep expansion short and lower confidence.
+
+Page index: {page_idx}
+Source snippet:
+{source_text}
+
+Page context (truncated):
+{page_context}
+"""
