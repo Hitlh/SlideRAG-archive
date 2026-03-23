@@ -21,6 +21,8 @@ try:
     from lightrag.llm.openai import openai_complete_if_cache, openai_embed
     from lightrag.utils import EmbeddingFunc
     from raganything import RAGAnything, RAGAnythingConfig
+    from rag_agent.llm.openai_provider import OpenAIProvider
+    from rag_agent.agent.loop import AgentLoop
 except ImportError as e:
     st.error(f"❌ 严重错误：无法导入 RAG-Anything 库！\n请确保 app.py 位于项目根目录下。\n详细报错: {e}")
     st.stop()
@@ -47,6 +49,7 @@ class RAGService:
         self.api_key = api_key
         self.base_url = base_url
         self.engine_pool = {}
+        self.agent_loop_pool = {}
 
     def get_engine(self, working_dir):
         """按 working_dir 复用引擎实例，避免跨文档缓存污染"""
@@ -141,6 +144,35 @@ class RAGService:
         )
         self.engine_pool[working_dir] = rag_instance
         return rag_instance
+
+    def get_agent_loop(self, working_dir):
+        """按 working_dir 复用 AgentLoop，确保同一文档会话连续。"""
+        if working_dir in self.agent_loop_pool:
+            return self.agent_loop_pool[working_dir]
+
+        rag_instance = self.get_engine(working_dir)
+        print(f"api_key: {self.api_key}, base_url: {self.base_url}")
+        provider = OpenAIProvider(
+            api_key=self.api_key,
+            api_base=self.base_url,
+            default_model="gpt-4o",
+        )
+        agent_workspace = os.path.join(working_dir, "agent_loop_workspace")
+        os.makedirs(agent_workspace, exist_ok=True)
+
+        loop = AgentLoop(
+            provider=provider,
+            workspace=agent_workspace,
+            rag=rag_instance,
+            model="gpt-4o",
+            retrieve_config={
+                "mode": "hybrid",
+                "top_k": 20,
+                "chunk_top_k": 20,
+            },
+        )
+        self.agent_loop_pool[working_dir] = loop
+        return loop
 
 # 异步运行辅助函数 (固定单事件循环，避免跨 loop 报错)
 @st.cache_resource(show_spinner=False)
@@ -382,13 +414,22 @@ if prompt := st.chat_input("基于文档内容提问..."):
             st.error("当前文档未绑定缓存目录，请先重新解析文档。")
             st.stop()
 
-        engine = st.session_state.rag_service.get_engine(st.session_state.current_working_dir)
         with st.chat_message("assistant"):
             with st.spinner("思考中..."):
-                # 调用问答接口
+                # 基于 AgentLoop 的问答接口
                 print(f"用户提问: {prompt}")
-                response = run_async(engine.aquery(prompt, mode="hybrid"))
+                agent_loop = st.session_state.rag_service.get_agent_loop(st.session_state.current_working_dir)
+                result = run_async(
+                    agent_loop.process_message(
+                        prompt,
+                        file_path=st.session_state.current_file_path,
+                        parse_method="auto",
+                    )
+                )
+                response = result.final_answer or ""
                 st.write(response)
+                if result.tools_used:
+                    st.caption(f"工具调用: {', '.join(result.tools_used)}")
         st.session_state.messages.append({"role": "assistant", "content": str(response)})
     elif st.session_state.rag_service and not st.session_state.doc_indexed:
         st.error("请先上传并解析一个文档，再开始问答。")
