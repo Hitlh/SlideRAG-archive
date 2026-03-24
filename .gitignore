@@ -82,6 +82,7 @@ CLAUDE.md
 
 # app
 uploaded_docs_registry.json
+uploaded_docs/
 
 #test
 pptbench_tests

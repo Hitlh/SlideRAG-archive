@@ -8,6 +8,99 @@ import hashlib
 import threading
 from pathlib import Path
 
+
+def load_env_file(env_path: Path):
+    """Load .env key-value pairs into process environment if not already set."""
+    if not env_path.exists():
+        return
+
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].strip()
+        if "=" not in line:
+            continue
+
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+
+        if not key:
+            continue
+
+        if (value.startswith('"') and value.endswith('"')) or (
+            value.startswith("'") and value.endswith("'")
+        ):
+            value = value[1:-1]
+
+        os.environ.setdefault(key, value)
+
+
+def get_env_str(name: str, default: str = "") -> str:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    value = value.strip()
+    return value if value else default
+
+
+def get_env_int(name: str, default: int) -> int:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return default
+    try:
+        return int(value)
+    except ValueError:
+        print(f"Invalid integer for {name}: {value}. Using default={default}")
+        return default
+
+
+def get_env_bool(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return default
+
+    normalized = value.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+
+    print(f"Invalid boolean for {name}: {value}. Using default={default}")
+    return default
+
+
+load_env_file(Path(__file__).resolve().parent / ".env")
+
+# App config from environment
+OPENAI_API_KEY = get_env_str("OPENAI_API_KEY", "")
+OPENAI_BASE_URL = get_env_str("OPENAI_BASE_URL", "https://api.yunwu.ai/v1")
+
+TEXT_LLM_MODEL = get_env_str("TEXT_LLM_MODEL", "gpt-4o-mini")
+VISION_LLM_MODEL = get_env_str("VISION_LLM_MODEL", "gpt-4o")
+AGENT_MODEL = get_env_str("AGENT_MODEL", "gpt-4o")
+
+EMBEDDING_MODEL = get_env_str("EMBEDDING_MODEL", "text-embedding-3-large")
+EMBEDDING_DIM = get_env_int("EMBEDDING_DIM", 3072)
+EMBEDDING_MAX_TOKEN_SIZE = get_env_int("EMBEDDING_MAX_TOKEN_SIZE", 8192)
+
+PARSER = get_env_str("PARSER", "mineru")
+PARSE_METHOD = get_env_str("PARSE_METHOD", "auto")
+
+ENABLE_IMAGE_PROCESSING = get_env_bool("ENABLE_IMAGE_PROCESSING", True)
+ENABLE_TABLE_PROCESSING = get_env_bool("ENABLE_TABLE_PROCESSING", True)
+ENABLE_EQUATION_PROCESSING = get_env_bool("ENABLE_EQUATION_PROCESSING", True)
+
+RETRIEVE_TOP_K = get_env_int("RETRIEVE_TOP_K", 20)
+RETRIEVE_CHUNK_TOP_K = get_env_int("RETRIEVE_CHUNK_TOP_K", 20)
+
+OUTPUT_DIR = get_env_str("OUTPUT_DIR", "./output")
+DOC_STORE_DIR = get_env_str("DOC_STORE_DIR", "./uploaded_docs")
+WORKING_DIR_ROOT = get_env_str("WORKING_DIR_ROOT", "./rag_storage_by_file")
+REGISTRY_PATH = get_env_str("REGISTRY_PATH", "./uploaded_docs_registry.json")
+
 # ==========================================
 # 🛠️ 1. 环境自检与导包 (Environment Check)
 # ==========================================
@@ -61,17 +154,17 @@ class RAGService:
         # === 1. 配置参数 ===
         config = RAGAnythingConfig(
             working_dir=working_dir,
-            parser="mineru",  # 指定使用 MinerU 解析器
-            parse_method="auto",
-            enable_image_processing=True,
-            enable_table_processing=True,
-            enable_equation_processing=True,
+            parser=PARSER,
+            parse_method=PARSE_METHOD,
+            enable_image_processing=ENABLE_IMAGE_PROCESSING,
+            enable_table_processing=ENABLE_TABLE_PROCESSING,
+            enable_equation_processing=ENABLE_EQUATION_PROCESSING,
         )
 
         # === 2. 定义 LLM 调用函数 ===
         def llm_model_func(prompt, system_prompt=None, history_messages=[], **kwargs):
             return openai_complete_if_cache(
-                "gpt-4o-mini",
+                TEXT_LLM_MODEL,
                 prompt,
                 system_prompt=system_prompt,
                 history_messages=history_messages,
@@ -82,11 +175,11 @@ class RAGService:
 
         # === 3. 定义 Embedding 函数 ===
         embedding_func = EmbeddingFunc(
-            embedding_dim=3072,
-            max_token_size=8192,
+            embedding_dim=EMBEDDING_DIM,
+            max_token_size=EMBEDDING_MAX_TOKEN_SIZE,
             func=lambda texts: openai_embed(
                 texts,
-                model="text-embedding-3-large",
+                model=EMBEDDING_MODEL,
                 api_key=self.api_key,
                 base_url=self.base_url,
             ),
@@ -98,7 +191,7 @@ class RAGService:
         ):
             if messages:
                 return openai_complete_if_cache(
-                    "gpt-4o",
+                    VISION_LLM_MODEL,
                     "",
                     system_prompt=None,
                     history_messages=[],
@@ -109,7 +202,7 @@ class RAGService:
                 )
             elif image_data:
                 return openai_complete_if_cache(
-                    "gpt-4o",
+                    VISION_LLM_MODEL,
                     "",
                     system_prompt=None,
                     history_messages=[],
@@ -151,11 +244,10 @@ class RAGService:
             return self.agent_loop_pool[working_dir]
 
         rag_instance = self.get_engine(working_dir)
-        print(f"api_key: {self.api_key}, base_url: {self.base_url}")
         provider = OpenAIProvider(
             api_key=self.api_key,
             api_base=self.base_url,
-            default_model="gpt-4o",
+            default_model=AGENT_MODEL,
         )
         agent_workspace = os.path.join(working_dir, "agent_loop_workspace")
         os.makedirs(agent_workspace, exist_ok=True)
@@ -164,11 +256,11 @@ class RAGService:
             provider=provider,
             workspace=agent_workspace,
             rag=rag_instance,
-            model="gpt-4o",
+            model=AGENT_MODEL,
             retrieve_config={
                 "mode": "hybrid",
-                "top_k": 20,
-                "chunk_top_k": 20,
+                "top_k": RETRIEVE_TOP_K,
+                "chunk_top_k": RETRIEVE_CHUNK_TOP_K,
             },
         )
         self.agent_loop_pool[working_dir] = loop
@@ -218,9 +310,6 @@ if "current_file_path" not in st.session_state:
     st.session_state.current_file_path = ""
 
 # 固定文档存储目录（用于复用缓存）
-DOC_STORE_DIR = "./uploaded_docs"
-WORKING_DIR_ROOT = "./rag_storage_by_file"
-REGISTRY_PATH = "./uploaded_docs_registry.json"
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".docx", ".pptx"}
 os.makedirs(DOC_STORE_DIR, exist_ok=True)
 os.makedirs(WORKING_DIR_ROOT, exist_ok=True)
@@ -272,11 +361,18 @@ with st.sidebar:
     st.divider()
     
     # 配置区域
-    api_key = st.text_input("API Key", type="password")
-    base_url = st.text_input("Base URL", value="https://api.yunwu.ai/v1")
+    if OPENAI_API_KEY:
+        st.caption("API Key: loaded from .env")
+    else:
+        st.caption("API Key: missing in .env")
+    st.caption(f"Base URL (.env): {OPENAI_BASE_URL}")
     
     if st.button("🔌 启动/重置引擎"):
-        st.session_state.rag_service = RAGService(api_key, base_url)
+        if not OPENAI_API_KEY:
+            st.error("未读取到 OPENAI_API_KEY，请先在 .env 中配置后重试。")
+            st.stop()
+
+        st.session_state.rag_service = RAGService(OPENAI_API_KEY, OPENAI_BASE_URL)
         st.session_state.doc_indexed = False
         st.session_state.current_doc_name = ""
         st.session_state.current_working_dir = ""
@@ -381,10 +477,10 @@ with st.sidebar:
             try:
                 with st.spinner("正在解析文档，请稍候..."):
                     print(f"开始解析文档: {selected_file_path}")
-                    run_async(engine.process_document_complete(
+                    run_async(engine.process_document_complete_with_page_topics(
                         file_path=selected_file_path,
-                        output_dir="./output",
-                        parse_method="auto"
+                        output_dir=OUTPUT_DIR,
+                        parse_method=PARSE_METHOD
                     ))
                 st.session_state.doc_indexed = True
                 st.session_state.current_doc_name = selected_file_name
@@ -423,7 +519,7 @@ if prompt := st.chat_input("基于文档内容提问..."):
                     agent_loop.process_message(
                         prompt,
                         file_path=st.session_state.current_file_path,
-                        parse_method="auto",
+                        parse_method=PARSE_METHOD,
                     )
                 )
                 response = result.final_answer or ""
