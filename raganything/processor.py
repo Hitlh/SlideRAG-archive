@@ -1488,7 +1488,7 @@ class ProcessorMixin:
         # Generate cache key based on file and configuration
         cache_key = self._generate_cache_key(file_path, parse_method, **kwargs)
         self._latest_parse_cache_key = cache_key
-
+        print(f"Generated cache key: {cache_key} for file: {file_path}")
         # Check cache first
         cached_result = await self._get_cached_result(
             cache_key, file_path, parse_method, **kwargs
@@ -2794,7 +2794,7 @@ class ProcessorMixin:
                     getattr(self.config, "hidden_expand_score_threshold", 0.55)
                 ),
                 max_items_per_page=int(
-                    getattr(self.config, "hidden_expand_max_items_per_page", 3)
+                    getattr(self.config, "hidden_expand_max_items_per_page", 1)
                 ),
                 use_llm=bool(getattr(self.config, "hidden_expand_use_llm", True)),
                 max_chars=int(getattr(self.config, "hidden_expand_max_chars", 1200)),

@@ -47,7 +47,7 @@ class RAGAnythingConfig:
     """Page-level hidden-information score threshold for triggering expansion."""
 
     hidden_expand_max_items_per_page: int = field(
-        default=get_env_value("HIDDEN_EXPAND_MAX_ITEMS_PER_PAGE", 3, int)
+        default=get_env_value("HIDDEN_EXPAND_MAX_ITEMS_PER_PAGE", 1, int)
     )
     """Maximum number of candidate items expanded on each page."""
 

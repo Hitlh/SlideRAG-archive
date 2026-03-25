@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import os
 import sys
 import asyncio
@@ -6,6 +7,11 @@ import json
 import time
 import hashlib
 import threading
+import socket
+import subprocess
+import signal
+import tempfile
+import atexit
 from pathlib import Path
 
 
@@ -73,6 +79,130 @@ def get_env_bool(name: str, default: bool) -> bool:
 
 
 load_env_file(Path(__file__).resolve().parent / ".env")
+
+
+def _child_pid_registry_path() -> Path:
+    return Path(tempfile.gettempdir()) / f"ppt_rag_streamlit_children_{os.getpid()}.json"
+
+
+def _load_child_pids() -> list[int]:
+    registry_path = _child_pid_registry_path()
+    if not registry_path.exists():
+        return []
+    try:
+        data = json.loads(registry_path.read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            return []
+        return [int(pid) for pid in data if isinstance(pid, int) or str(pid).isdigit()]
+    except Exception:
+        return []
+
+
+def _save_child_pids(pids: list[int]):
+    registry_path = _child_pid_registry_path()
+    unique_sorted_pids = sorted(set(pids))
+    registry_path.write_text(json.dumps(unique_sorted_pids, ensure_ascii=False), encoding="utf-8")
+
+
+def _is_process_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _register_child_pid(pid: int):
+    current = _load_child_pids()
+    current.append(pid)
+    _save_child_pids(current)
+
+
+def _cleanup_spawned_children():
+    pids = _load_child_pids()
+    if not pids:
+        return
+
+    # 子进程使用 start_new_session=True，pid 同时是其进程组 id。
+    for pid in pids:
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            continue
+        except Exception:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except Exception:
+                pass
+
+    deadline = time.time() + 2.0
+    while time.time() < deadline:
+        if not any(_is_process_alive(pid) for pid in pids):
+            break
+        time.sleep(0.1)
+
+    for pid in pids:
+        if not _is_process_alive(pid):
+            continue
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except Exception:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except Exception:
+                pass
+
+    try:
+        _child_pid_registry_path().unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def _register_cleanup_handlers_once():
+    marker_key = "PPT_RAG_CHILD_CLEANUP_REGISTERED_PID"
+    current_pid = str(os.getpid())
+    if os.environ.get(marker_key) == current_pid:
+        return
+    os.environ[marker_key] = current_pid
+
+    # Always register atexit cleanup; this is safe in Streamlit script threads.
+    atexit.register(_cleanup_spawned_children)
+
+    # Streamlit may execute user code outside the main thread.
+    # signal.signal(...) only works in the main thread of the main interpreter.
+    if threading.current_thread() is not threading.main_thread():
+        return
+
+    previous_sigint_handler = signal.getsignal(signal.SIGINT)
+    previous_sigterm_handler = signal.getsignal(signal.SIGTERM)
+
+    def _signal_handler(signum, frame):
+        _cleanup_spawned_children()
+
+        previous_handler = (
+            previous_sigint_handler if signum == signal.SIGINT else previous_sigterm_handler
+        )
+        if callable(previous_handler):
+            previous_handler(signum, frame)
+            return
+        if previous_handler == signal.SIG_IGN:
+            return
+        if signum == signal.SIGINT:
+            raise KeyboardInterrupt
+        raise SystemExit(0)
+
+    try:
+        signal.signal(signal.SIGINT, _signal_handler)
+        signal.signal(signal.SIGTERM, _signal_handler)
+    except ValueError:
+        # Fallback: if runtime context still disallows signal registration,
+        # rely on atexit cleanup only.
+        pass
+
+
+_register_cleanup_handlers_once()
 
 # App config from environment
 OPENAI_API_KEY = get_env_str("OPENAI_API_KEY", "")
@@ -145,9 +275,17 @@ class RAGService:
         self.agent_loop_pool = {}
 
     def get_engine(self, working_dir):
-        """按 working_dir 复用引擎实例，避免跨文档缓存污染"""
+        """单进程仅允许创建一次 rag_instance，不允许切换文档。"""
         if working_dir in self.engine_pool:
             return self.engine_pool[working_dir]
+
+        if self.engine_pool:
+            existing_working_dir = next(iter(self.engine_pool.keys()))
+            raise RuntimeError(
+                "当前进程已创建 rag_instance，禁止切换文档。"
+                f"当前缓存目录: {existing_working_dir}；目标缓存目录: {working_dir}。"
+                "如需更改文件，请重启进程后再操作。"
+            )
 
         os.makedirs(working_dir, exist_ok=True)
 
@@ -291,6 +429,43 @@ def run_async(coro):
     future = asyncio.run_coroutine_threadsafe(coro, loop)
     return future.result()
 
+
+def is_port_available(port: int, host: str = "127.0.0.1") -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.2)
+        return s.connect_ex((host, port)) != 0
+
+
+def find_available_port(start_port: int = 8502, max_tries: int = 100) -> int:
+    for port in range(start_port, start_port + max_tries):
+        if is_port_available(port):
+            return port
+    raise RuntimeError("未找到可用端口，请手动释放端口后重试。")
+
+
+def launch_streamlit_process(port: int):
+    app_path = Path(__file__).resolve()
+    cmd = [
+        sys.executable,
+        "-m",
+        "streamlit",
+        "run",
+        str(app_path),
+        "--server.port",
+        str(port),
+        "--server.headless",
+        "true",
+    ]
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(app_path.parent),
+        env=os.environ.copy(),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    _register_child_pid(proc.pid)
+
 # ==========================================
 # 🖥️ 4. 前端界面逻辑 (UI Logic)
 # ==========================================
@@ -308,6 +483,8 @@ if "current_working_dir" not in st.session_state:
     st.session_state.current_working_dir = ""
 if "current_file_path" not in st.session_state:
     st.session_state.current_file_path = ""
+if "post_parse_success_message" not in st.session_state:
+    st.session_state.post_parse_success_message = ""
 
 # 固定文档存储目录（用于复用缓存）
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".docx", ".pptx"}
@@ -366,111 +543,152 @@ with st.sidebar:
     else:
         st.caption("API Key: missing in .env")
     st.caption(f"Base URL (.env): {OPENAI_BASE_URL}")
-    
-    if st.button("🔌 启动/重置引擎"):
-        if not OPENAI_API_KEY:
-            st.error("未读取到 OPENAI_API_KEY，请先在 .env 中配置后重试。")
-            st.stop()
 
-        st.session_state.rag_service = RAGService(OPENAI_API_KEY, OPENAI_BASE_URL)
-        st.session_state.doc_indexed = False
-        st.session_state.current_doc_name = ""
-        st.session_state.current_working_dir = ""
-        st.session_state.current_file_path = ""
-        st.session_state.messages = []
-        st.success("引擎服务已初始化，请选择文档后解析。")
+    if st.session_state.post_parse_success_message:
+        st.success(st.session_state.post_parse_success_message)
+        st.session_state.post_parse_success_message = ""
+
+    if st.button("🧩 新建rag实例"):
+        try:
+            new_port = find_available_port()
+            launch_streamlit_process(new_port)
+            st.success(f"已启动新进程，端口: {new_port}")
+            st.markdown(f"[打开新进程页面](http://localhost:{new_port})")
+            components.html(
+                                f"""
+                                <script>
+                                    const target = 'http://localhost:{new_port}';
+                                    const opened = window.open(target, '_blank');
+                                    if (!opened) {{
+                                        try {{
+                                            window.top.location.href = target;
+                                        }} catch (e) {{
+                                            // Keep manual link as fallback.
+                                        }}
+                                    }}
+                                </script>
+                                """,
+                height=0,
+            )
+        except Exception as e:
+            st.error(f"新开进程失败: {str(e)}")
     
     st.divider()
     
-    # 单文档入口（上传新文件 / 选择已有文件）
-    source_mode = st.radio(
-        "文档来源",
-        ["上传新文件", "选择已有文件"],
-        horizontal=True,
-    )
-
     selected_file_path = None
     selected_file_name = None
+    has_existing_engine = bool(
+        st.session_state.rag_service and st.session_state.rag_service.engine_pool
+    )
 
-    if source_mode == "上传新文件":
-        uploaded_file = st.file_uploader(
-            "📄 上传一个文档进行解析",
-            type=['pdf', 'txt', 'docx', 'pptx'],
-            accept_multiple_files=False
-        )
-
-        if uploaded_file is not None:
-            target_path = os.path.join(DOC_STORE_DIR, uploaded_file.name)
-
-            # 若同名文件已存在且内容相同，则不重复写入，保留原mtime以便缓存命中
-            new_bytes = uploaded_file.getvalue()
-            if os.path.exists(target_path):
-                with open(target_path, "rb") as f:
-                    old_bytes = f.read()
-                if old_bytes != new_bytes:
-                    stem = Path(uploaded_file.name).stem
-                    suffix = Path(uploaded_file.name).suffix
-                    idx = 1
-                    while True:
-                        candidate = os.path.join(DOC_STORE_DIR, f"{stem}_{idx}{suffix}")
-                        if not os.path.exists(candidate):
-                            target_path = candidate
-                            break
-                        idx += 1
-
-            if not os.path.exists(target_path):
-                with open(target_path, "wb") as f:
-                    f.write(new_bytes)
-
-            selected_file_path = target_path
-            selected_file_name = os.path.basename(target_path)
-            st.info(f"已固定存储：{selected_file_name}")
-
+    if has_existing_engine:
+        if st.session_state.current_doc_name:
+            st.info(f"当前文档：{st.session_state.current_doc_name}")
+        selected_file_path = st.session_state.current_file_path or None
+        selected_file_name = st.session_state.current_doc_name or ""
     else:
-        existing_files = sorted(
-            [
-                f for f in os.listdir(DOC_STORE_DIR)
-                if os.path.isfile(os.path.join(DOC_STORE_DIR, f))
-                and Path(f).suffix.lower() in ALLOWED_EXTENSIONS
-            ]
+        # 单文档入口（上传新文件 / 选择已有文件）
+        source_mode = st.radio(
+            "文档来源",
+            ["上传新文件", "选择已有文件"],
+            horizontal=True,
         )
 
-        if existing_files:
-            selected_file_name = st.selectbox("📚 选择已上传文档", existing_files)
-            selected_file_path = os.path.join(DOC_STORE_DIR, selected_file_name)
-            st.info(f"将使用已存储文件：{selected_file_name}")
+        if source_mode == "上传新文件":
+            uploaded_file = st.file_uploader(
+                "📄 上传一个文档进行解析",
+                type=['pdf', 'txt', 'docx', 'pptx'],
+                accept_multiple_files=False
+            )
 
-            confirm_delete = st.checkbox("确认删除当前选中文档", key="confirm_delete_existing_file")
-            if st.button("🗑️ 删除当前选中文档"):
-                if not confirm_delete:
-                    st.warning("请先勾选确认删除。")
-                else:
-                    try:
-                        os.remove(selected_file_path)
-                        abs_deleted_path = str(Path(selected_file_path).resolve())
-                        registry = load_registry()
-                        if abs_deleted_path in registry:
-                            registry.pop(abs_deleted_path)
-                            save_registry(registry)
+            if uploaded_file is not None:
+                target_path = os.path.join(DOC_STORE_DIR, uploaded_file.name)
 
-                        if st.session_state.current_doc_name == selected_file_name:
-                            st.session_state.doc_indexed = False
-                            st.session_state.current_doc_name = ""
-                            st.session_state.current_working_dir = ""
-                            st.session_state.current_file_path = ""
-                            st.session_state.messages = []
-                        st.success(f"已删除：{selected_file_name}")
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"删除失败: {str(e)}")
+                # 若同名文件已存在且内容相同，则不重复写入，保留原mtime以便缓存命中
+                new_bytes = uploaded_file.getvalue()
+                if os.path.exists(target_path):
+                    with open(target_path, "rb") as f:
+                        old_bytes = f.read()
+                    if old_bytes != new_bytes:
+                        stem = Path(uploaded_file.name).stem
+                        suffix = Path(uploaded_file.name).suffix
+                        idx = 1
+                        while True:
+                            candidate = os.path.join(DOC_STORE_DIR, f"{stem}_{idx}{suffix}")
+                            if not os.path.exists(candidate):
+                                target_path = candidate
+                                break
+                            idx += 1
+
+                if not os.path.exists(target_path):
+                    with open(target_path, "wb") as f:
+                        f.write(new_bytes)
+
+                selected_file_path = target_path
+                selected_file_name = os.path.basename(target_path)
+                st.info(f"已固定存储：{selected_file_name}")
+
         else:
-            st.warning("固定目录中暂无可用文档，请先上传新文件。")
+            existing_files = sorted(
+                [
+                    f for f in os.listdir(DOC_STORE_DIR)
+                    if os.path.isfile(os.path.join(DOC_STORE_DIR, f))
+                    and Path(f).suffix.lower() in ALLOWED_EXTENSIONS
+                ]
+            )
 
-    if selected_file_path and st.session_state.rag_service:
+            if existing_files:
+                selected_file_name = st.selectbox("📚 选择已上传文档", existing_files)
+                selected_file_path = os.path.join(DOC_STORE_DIR, selected_file_name)
+                st.info(f"将使用已存储文件：{selected_file_name}")
+
+                confirm_delete = st.checkbox("确认删除当前选中文档", key="confirm_delete_existing_file")
+                if st.button("🗑️ 删除当前选中文档"):
+                    if not confirm_delete:
+                        st.warning("请先勾选确认删除。")
+                    else:
+                        try:
+                            os.remove(selected_file_path)
+                            abs_deleted_path = str(Path(selected_file_path).resolve())
+                            registry = load_registry()
+                            if abs_deleted_path in registry:
+                                registry.pop(abs_deleted_path)
+                                save_registry(registry)
+
+                            if st.session_state.current_doc_name == selected_file_name:
+                                st.session_state.doc_indexed = False
+                                st.session_state.current_doc_name = ""
+                                st.session_state.current_working_dir = ""
+                                st.session_state.current_file_path = ""
+                                st.session_state.messages = []
+                            st.success(f"已删除：{selected_file_name}")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"删除失败: {str(e)}")
+            else:
+                st.warning("固定目录中暂无可用文档，请先上传新文件。")
+
+    if selected_file_path:
         _, planned_working_dir = resolve_working_dir_for_file(selected_file_path)
         st.caption(f"缓存目录：{planned_working_dir}")
 
-        if st.button("🚀 解析并注入知识库"):
+        current_service = st.session_state.rag_service
+        has_existing_engine = bool(current_service and current_service.engine_pool)
+        existing_working_dir = ""
+        if has_existing_engine:
+            existing_working_dir = next(iter(current_service.engine_pool.keys()), "")
+        switching_file_blocked = has_existing_engine and existing_working_dir != planned_working_dir
+        if switching_file_blocked:
+            st.warning("当前进程已创建 rag_instance，不允许更改文件。请重启进程后再选择新文件。")
+
+        if st.button("🚀 解析并注入知识库", disabled=switching_file_blocked):
+            if not OPENAI_API_KEY:
+                st.error("未读取到 OPENAI_API_KEY，请先在 .env 中配置后重试。")
+                st.stop()
+
+            if st.session_state.rag_service is None:
+                st.session_state.rag_service = RAGService(OPENAI_API_KEY, OPENAI_BASE_URL)
+
             file_hash, working_dir = resolve_working_dir_for_file(selected_file_path)
             engine = st.session_state.rag_service.get_engine(working_dir)
 
@@ -486,7 +704,10 @@ with st.sidebar:
                 st.session_state.current_doc_name = selected_file_name
                 st.session_state.current_working_dir = working_dir
                 st.session_state.current_file_path = selected_file_path
-                st.success(f"✅ 解析完成：{selected_file_name}，现在可以问答了。")
+                st.session_state.post_parse_success_message = (
+                    f"✅ 解析完成：{selected_file_name}，现在可以问答了。"
+                )
+                st.rerun()
             except Exception as e:
                 st.session_state.doc_indexed = False
                 st.error(f"处理失败: {str(e)}")
