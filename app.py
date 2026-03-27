@@ -210,7 +210,11 @@ OPENAI_BASE_URL = get_env_str("OPENAI_BASE_URL", "https://api.yunwu.ai/v1")
 
 TEXT_LLM_MODEL = get_env_str("TEXT_LLM_MODEL", "gpt-4o-mini")
 VISION_LLM_MODEL = get_env_str("VISION_LLM_MODEL", "gpt-4o")
+AGENT_PROVIDER = get_env_str("AGENT_PROVIDER", "openai").strip().lower()
 AGENT_MODEL = get_env_str("AGENT_MODEL", "gpt-4o")
+LITELLM_API_KEY = get_env_str("LITELLM_API_KEY", "")
+LITELLM_BASE_URL = get_env_str("LITELLM_BASE_URL", "")
+LITELLM_PROVIDER_NAME = get_env_str("LITELLM_PROVIDER_NAME", "").strip().lower()
 
 EMBEDDING_MODEL = get_env_str("EMBEDDING_MODEL", "text-embedding-3-large")
 EMBEDDING_DIM = get_env_int("EMBEDDING_DIM", 3072)
@@ -244,7 +248,7 @@ try:
     from lightrag.llm.openai import openai_complete_if_cache, openai_embed
     from lightrag.utils import EmbeddingFunc
     from raganything import RAGAnything, RAGAnythingConfig
-    from rag_agent.llm.openai_provider import OpenAIProvider
+    from rag_agent.llm import OpenAIProvider, LiteLLMProvider
     from rag_agent.agent.loop import AgentLoop
 except ImportError as e:
     st.error(f"❌ 严重错误：无法导入 RAG-Anything 库！\n请确保 app.py 位于项目根目录下。\n详细报错: {e}")
@@ -382,11 +386,7 @@ class RAGService:
             return self.agent_loop_pool[working_dir]
 
         rag_instance = self.get_engine(working_dir)
-        provider = OpenAIProvider(
-            api_key=self.api_key,
-            api_base=self.base_url,
-            default_model=AGENT_MODEL,
-        )
+        provider = self._build_agent_provider()
         agent_workspace = os.path.join(working_dir, "agent_loop_workspace")
         os.makedirs(agent_workspace, exist_ok=True)
 
@@ -403,6 +403,33 @@ class RAGService:
         )
         self.agent_loop_pool[working_dir] = loop
         return loop
+
+    def _build_agent_provider(self):
+        if AGENT_PROVIDER == "openai":
+            if OpenAIProvider is None:
+                raise RuntimeError("OpenAIProvider 不可用，请检查 rag_agent.llm 导入。")
+            return OpenAIProvider(
+                api_key=self.api_key,
+                api_base=self.base_url,
+                default_model=AGENT_MODEL,
+            )
+
+        if AGENT_PROVIDER == "litellm":
+            if LiteLLMProvider is None:
+                raise RuntimeError("LiteLLMProvider 不可用，请安装 litellm 并检查 rag_agent.llm 导入。")
+            litellm_key = LITELLM_API_KEY or self.api_key
+            litellm_base = LITELLM_BASE_URL or self.base_url
+            litellm_provider_name = LITELLM_PROVIDER_NAME or None
+            return LiteLLMProvider(
+                api_key=litellm_key,
+                api_base=litellm_base,
+                default_model=AGENT_MODEL,
+                provider_name=litellm_provider_name,
+            )
+
+        raise RuntimeError(
+            f"不支持的 AGENT_PROVIDER: {AGENT_PROVIDER}。请使用 'openai' 或 'litellm'。"
+        )
 
 # 异步运行辅助函数 (固定单事件循环，避免跨 loop 报错)
 @st.cache_resource(show_spinner=False)

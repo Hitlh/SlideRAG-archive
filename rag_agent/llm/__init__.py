@@ -7,4 +7,15 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - optional dependency at import time
 	OpenAIProvider = None  # type: ignore[assignment]
 
-__all__ = ["LLMProvider", "LLMResponse", "ToolCallRequest", "OpenAIProvider"]
+try:
+	from .litellm_provider import LiteLLMProvider
+except ModuleNotFoundError:  # pragma: no cover - optional dependency at import time
+	LiteLLMProvider = None  # type: ignore[assignment]
+
+__all__ = [
+	"LLMProvider",
+	"LLMResponse",
+	"ToolCallRequest",
+	"OpenAIProvider",
+	"LiteLLMProvider",
+]
