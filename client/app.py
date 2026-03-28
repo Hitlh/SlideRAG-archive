@@ -1,208 +1,33 @@
-import streamlit as st
-import streamlit.components.v1 as components
+import hashlib
+import json
 import os
 import sys
-import asyncio
-import json
 import time
-import hashlib
-import threading
-import socket
-import subprocess
-import signal
-import tempfile
-import atexit
 from pathlib import Path
 
+import streamlit as st
+import streamlit.components.v1 as components
 
-def load_env_file(env_path: Path):
-    """Load .env key-value pairs into process environment if not already set."""
-    if not env_path.exists():
-        return
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.append(str(PROJECT_ROOT))
 
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export ") :].strip()
-        if "=" not in line:
-            continue
+from client.utils import (
+    find_available_port,
+    get_env_bool,
+    get_env_int,
+    get_env_str,
+    launch_streamlit_process,
+    load_env_file,
+    register_cleanup_handlers_once,
+    run_async,
+    wait_for_port_listening,
+)
 
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip()
+APP_ENTRY_PATH = Path(__file__).resolve()
 
-        if not key:
-            continue
-
-        if (value.startswith('"') and value.endswith('"')) or (
-            value.startswith("'") and value.endswith("'")
-        ):
-            value = value[1:-1]
-
-        os.environ.setdefault(key, value)
-
-
-def get_env_str(name: str, default: str = "") -> str:
-    value = os.getenv(name)
-    if value is None:
-        return default
-    value = value.strip()
-    return value if value else default
-
-
-def get_env_int(name: str, default: int) -> int:
-    value = os.getenv(name)
-    if value is None or not value.strip():
-        return default
-    try:
-        return int(value)
-    except ValueError:
-        print(f"Invalid integer for {name}: {value}. Using default={default}")
-        return default
-
-
-def get_env_bool(name: str, default: bool) -> bool:
-    value = os.getenv(name)
-    if value is None or not value.strip():
-        return default
-
-    normalized = value.strip().lower()
-    if normalized in {"1", "true", "yes", "on"}:
-        return True
-    if normalized in {"0", "false", "no", "off"}:
-        return False
-
-    print(f"Invalid boolean for {name}: {value}. Using default={default}")
-    return default
-
-
-load_env_file(Path(__file__).resolve().parent / ".env")
-
-
-def _child_pid_registry_path() -> Path:
-    return Path(tempfile.gettempdir()) / f"ppt_rag_streamlit_children_{os.getpid()}.json"
-
-
-def _load_child_pids() -> list[int]:
-    registry_path = _child_pid_registry_path()
-    if not registry_path.exists():
-        return []
-    try:
-        data = json.loads(registry_path.read_text(encoding="utf-8"))
-        if not isinstance(data, list):
-            return []
-        return [int(pid) for pid in data if isinstance(pid, int) or str(pid).isdigit()]
-    except Exception:
-        return []
-
-
-def _save_child_pids(pids: list[int]):
-    registry_path = _child_pid_registry_path()
-    unique_sorted_pids = sorted(set(pids))
-    registry_path.write_text(json.dumps(unique_sorted_pids, ensure_ascii=False), encoding="utf-8")
-
-
-def _is_process_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-
-
-def _register_child_pid(pid: int):
-    current = _load_child_pids()
-    current.append(pid)
-    _save_child_pids(current)
-
-
-def _cleanup_spawned_children():
-    pids = _load_child_pids()
-    if not pids:
-        return
-
-    # 子进程使用 start_new_session=True，pid 同时是其进程组 id。
-    for pid in pids:
-        try:
-            os.killpg(pid, signal.SIGTERM)
-        except ProcessLookupError:
-            continue
-        except Exception:
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except Exception:
-                pass
-
-    deadline = time.time() + 2.0
-    while time.time() < deadline:
-        if not any(_is_process_alive(pid) for pid in pids):
-            break
-        time.sleep(0.1)
-
-    for pid in pids:
-        if not _is_process_alive(pid):
-            continue
-        try:
-            os.killpg(pid, signal.SIGKILL)
-        except Exception:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except Exception:
-                pass
-
-    try:
-        _child_pid_registry_path().unlink(missing_ok=True)
-    except Exception:
-        pass
-
-
-def _register_cleanup_handlers_once():
-    marker_key = "PPT_RAG_CHILD_CLEANUP_REGISTERED_PID"
-    current_pid = str(os.getpid())
-    if os.environ.get(marker_key) == current_pid:
-        return
-    os.environ[marker_key] = current_pid
-
-    # Always register atexit cleanup; this is safe in Streamlit script threads.
-    atexit.register(_cleanup_spawned_children)
-
-    # Streamlit may execute user code outside the main thread.
-    # signal.signal(...) only works in the main thread of the main interpreter.
-    if threading.current_thread() is not threading.main_thread():
-        return
-
-    previous_sigint_handler = signal.getsignal(signal.SIGINT)
-    previous_sigterm_handler = signal.getsignal(signal.SIGTERM)
-
-    def _signal_handler(signum, frame):
-        _cleanup_spawned_children()
-
-        previous_handler = (
-            previous_sigint_handler if signum == signal.SIGINT else previous_sigterm_handler
-        )
-        if callable(previous_handler):
-            previous_handler(signum, frame)
-            return
-        if previous_handler == signal.SIG_IGN:
-            return
-        if signum == signal.SIGINT:
-            raise KeyboardInterrupt
-        raise SystemExit(0)
-
-    try:
-        signal.signal(signal.SIGINT, _signal_handler)
-        signal.signal(signal.SIGTERM, _signal_handler)
-    except ValueError:
-        # Fallback: if runtime context still disallows signal registration,
-        # rely on atexit cleanup only.
-        pass
-
-
-_register_cleanup_handlers_once()
+load_env_file(PROJECT_ROOT / ".env")
+register_cleanup_handlers_once()
 
 # App config from environment
 OPENAI_API_KEY = get_env_str("OPENAI_API_KEY", "")
@@ -238,30 +63,31 @@ REGISTRY_PATH = get_env_str("REGISTRY_PATH", "./uploaded_docs_registry.json")
 # ==========================================
 # 🛠️ 1. 环境自检与导包 (Environment Check)
 # ==========================================
-# 确保当前目录在 sys.path 中，防止 import 报错
-current_dir = os.getcwd()
-if current_dir not in sys.path:
-    sys.path.append(current_dir)
+project_root_str = str(PROJECT_ROOT)
+if project_root_str not in sys.path:
+    sys.path.append(project_root_str)
 
 try:
-    # 尝试引入后端引擎
     from lightrag.llm.openai import openai_complete_if_cache, openai_embed
     from lightrag.utils import EmbeddingFunc
     from raganything import RAGAnything, RAGAnythingConfig
-    from rag_agent.llm import OpenAIProvider, LiteLLMProvider
     from rag_agent.agent.loop import AgentLoop
+    from rag_agent.llm import LiteLLMProvider, OpenAIProvider
 except ImportError as e:
-    st.error(f"❌ 严重错误：无法导入 RAG-Anything 库！\n请确保 app.py 位于项目根目录下。\n详细报错: {e}")
+    st.error(
+        f"❌ 严重错误：无法导入 RAG-Anything 库！\n请确保 app.py 位于项目根目录下。\n详细报错: {e}"
+    )
     st.stop()
 
 # ==========================================
 # 🎨 2. 页面配置 (Page Config)
 # ==========================================
 st.set_page_config(
-    page_title="RAG-Anything Pro (Single Doc Edition)", 
-    page_icon="📚", 
-    layout="wide"
+    page_title="RAG-Anything Pro (Single Doc Edition)",
+    page_icon="📚",
+    layout="wide",
 )
+
 
 # ==========================================
 # 🧠 3. 核心引擎服务 (Service Layer)
@@ -272,6 +98,7 @@ class RAGService:
     负责管理 RAGAnything 实例，确保模型常驻内存，
     避免每次操作都重新加载模型。
     """
+
     def __init__(self, api_key, base_url):
         self.api_key = api_key
         self.base_url = base_url
@@ -293,7 +120,6 @@ class RAGService:
 
         os.makedirs(working_dir, exist_ok=True)
 
-        # === 1. 配置参数 ===
         config = RAGAnythingConfig(
             working_dir=working_dir,
             parser=PARSER,
@@ -303,7 +129,6 @@ class RAGService:
             enable_equation_processing=ENABLE_EQUATION_PROCESSING,
         )
 
-        # === 2. 定义 LLM 调用函数 ===
         def llm_model_func(prompt, system_prompt=None, history_messages=[], **kwargs):
             return openai_complete_if_cache(
                 TEXT_LLM_MODEL,
@@ -315,7 +140,6 @@ class RAGService:
                 **kwargs,
             )
 
-        # === 3. 定义 Embedding 函数 ===
         embedding_func = EmbeddingFunc(
             embedding_dim=EMBEDDING_DIM,
             max_token_size=EMBEDDING_MAX_TOKEN_SIZE,
@@ -327,7 +151,6 @@ class RAGService:
             ),
         )
 
-        # === 4. 定义视觉模型函数 (Vision) ===
         def vision_model_func(
             prompt, system_prompt=None, history_messages=[], image_data=None, messages=None, **kwargs
         ):
@@ -342,7 +165,7 @@ class RAGService:
                     base_url=self.base_url,
                     **kwargs,
                 )
-            elif image_data:
+            if image_data:
                 return openai_complete_if_cache(
                     VISION_LLM_MODEL,
                     "",
@@ -367,10 +190,8 @@ class RAGService:
                     base_url=self.base_url,
                     **kwargs,
                 )
-            else:
-                return llm_model_func(prompt, system_prompt, history_messages, **kwargs)
+            return llm_model_func(prompt, system_prompt, history_messages, **kwargs)
 
-        # === 5. 实例化引擎 ===
         rag_instance = RAGAnything(
             config=config,
             llm_model_func=llm_model_func,
@@ -431,73 +252,11 @@ class RAGService:
             f"不支持的 AGENT_PROVIDER: {AGENT_PROVIDER}。请使用 'openai' 或 'litellm'。"
         )
 
-# 异步运行辅助函数 (固定单事件循环，避免跨 loop 报错)
-@st.cache_resource(show_spinner=False)
-def get_async_runtime():
-    loop = asyncio.new_event_loop()
-    ready = threading.Event()
-
-    def _run_loop():
-        asyncio.set_event_loop(loop)
-        ready.set()
-        loop.run_forever()
-
-    thread = threading.Thread(target=_run_loop, daemon=True, name="rag-streamlit-async-loop")
-    thread.start()
-    ready.wait()
-    return loop, thread
-
-
-def run_async(coro):
-    loop, _ = get_async_runtime()
-    if loop.is_closed():
-        get_async_runtime.clear()
-        loop, _ = get_async_runtime()
-    future = asyncio.run_coroutine_threadsafe(coro, loop)
-    return future.result()
-
-
-def is_port_available(port: int, host: str = "127.0.0.1") -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.settimeout(0.2)
-        return s.connect_ex((host, port)) != 0
-
-
-def find_available_port(start_port: int = 8502, max_tries: int = 100) -> int:
-    for port in range(start_port, start_port + max_tries):
-        if is_port_available(port):
-            return port
-    raise RuntimeError("未找到可用端口，请手动释放端口后重试。")
-
-
-def launch_streamlit_process(port: int):
-    app_path = Path(__file__).resolve()
-    cmd = [
-        sys.executable,
-        "-m",
-        "streamlit",
-        "run",
-        str(app_path),
-        "--server.port",
-        str(port),
-        "--server.headless",
-        "true",
-    ]
-    proc = subprocess.Popen(
-        cmd,
-        cwd=str(app_path.parent),
-        env=os.environ.copy(),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-    _register_child_pid(proc.pid)
 
 # ==========================================
 # 🖥️ 4. 前端界面逻辑 (UI Logic)
 # ==========================================
 
-# 初始化 Session State
 if "rag_service" not in st.session_state:
     st.session_state.rag_service = None
 if "messages" not in st.session_state:
@@ -513,7 +272,6 @@ if "current_file_path" not in st.session_state:
 if "post_parse_success_message" not in st.session_state:
     st.session_state.post_parse_success_message = ""
 
-# 固定文档存储目录（用于复用缓存）
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".docx", ".pptx"}
 os.makedirs(DOC_STORE_DIR, exist_ok=True)
 os.makedirs(WORKING_DIR_ROOT, exist_ok=True)
@@ -558,13 +316,12 @@ def resolve_working_dir_for_file(file_path):
 
     return file_hash, working_dir
 
-# --- 侧边栏 ---
+
 with st.sidebar:
     st.title("📚 RAG 单文档问答器")
     st.caption("Single Document Parse + QA")
     st.divider()
-    
-    # 配置区域
+
     if OPENAI_API_KEY:
         st.caption("API Key: loaded from .env")
     else:
@@ -578,30 +335,37 @@ with st.sidebar:
     if st.button("🧩 新建rag实例"):
         try:
             new_port = find_available_port()
-            launch_streamlit_process(new_port)
-            st.success(f"已启动新进程，端口: {new_port}")
-            st.markdown(f"[打开新进程页面](http://localhost:{new_port})")
-            components.html(
-                                f"""
-                                <script>
-                                    const target = 'http://localhost:{new_port}';
-                                    const opened = window.open(target, '_blank');
-                                    if (!opened) {{
-                                        try {{
-                                            window.top.location.href = target;
-                                        }} catch (e) {{
-                                            // Keep manual link as fallback.
+            with st.spinner("新进程启动中，正在等待服务就绪..."):
+                launch_streamlit_process(new_port, APP_ENTRY_PATH)
+                ready = wait_for_port_listening(new_port, timeout_seconds=20.0)
+
+            target = f"http://localhost:{new_port}"
+            st.markdown(f"[打开新进程页面]({target})")
+            if ready:
+                st.success(f"已启动新进程，端口: {new_port}")
+                components.html(
+                    f"""
+                                    <script>
+                                        const target = '{target}';
+                                        const opened = window.open(target, '_blank');
+                                        if (!opened) {{
+                                            try {{
+                                                window.top.location.href = target;
+                                            }} catch (e) {{
+                                                // Keep manual link as fallback.
+                                            }}
                                         }}
-                                    }}
-                                </script>
-                                """,
-                height=0,
-            )
+                                    </script>
+                                    """,
+                    height=0,
+                )
+            else:
+                st.warning("新进程已拉起，但服务初始化较慢。请等待几秒后点击上方链接进入。")
         except Exception as e:
             st.error(f"新开进程失败: {str(e)}")
-    
+
     st.divider()
-    
+
     selected_file_path = None
     selected_file_name = None
     has_existing_engine = bool(
@@ -614,7 +378,6 @@ with st.sidebar:
         selected_file_path = st.session_state.current_file_path or None
         selected_file_name = st.session_state.current_doc_name or ""
     else:
-        # 单文档入口（上传新文件 / 选择已有文件）
         source_mode = st.radio(
             "文档来源",
             ["上传新文件", "选择已有文件"],
@@ -624,14 +387,13 @@ with st.sidebar:
         if source_mode == "上传新文件":
             uploaded_file = st.file_uploader(
                 "📄 上传一个文档进行解析",
-                type=['pdf', 'txt', 'docx', 'pptx'],
-                accept_multiple_files=False
+                type=["pdf", "txt", "docx", "pptx"],
+                accept_multiple_files=False,
             )
 
             if uploaded_file is not None:
                 target_path = os.path.join(DOC_STORE_DIR, uploaded_file.name)
 
-                # 若同名文件已存在且内容相同，则不重复写入，保留原mtime以便缓存命中
                 new_bytes = uploaded_file.getvalue()
                 if os.path.exists(target_path):
                     with open(target_path, "rb") as f:
@@ -658,7 +420,8 @@ with st.sidebar:
         else:
             existing_files = sorted(
                 [
-                    f for f in os.listdir(DOC_STORE_DIR)
+                    f
+                    for f in os.listdir(DOC_STORE_DIR)
                     if os.path.isfile(os.path.join(DOC_STORE_DIR, f))
                     and Path(f).suffix.lower() in ALLOWED_EXTENSIONS
                 ]
@@ -716,17 +479,19 @@ with st.sidebar:
             if st.session_state.rag_service is None:
                 st.session_state.rag_service = RAGService(OPENAI_API_KEY, OPENAI_BASE_URL)
 
-            file_hash, working_dir = resolve_working_dir_for_file(selected_file_path)
+            _, working_dir = resolve_working_dir_for_file(selected_file_path)
             engine = st.session_state.rag_service.get_engine(working_dir)
 
             try:
                 with st.spinner("正在解析文档，请稍候..."):
                     print(f"开始解析文档: {selected_file_path}")
-                    run_async(engine.process_document_complete_with_page_topics(
-                        file_path=selected_file_path,
-                        output_dir=OUTPUT_DIR,
-                        parse_method=PARSE_METHOD
-                    ))
+                    run_async(
+                        engine.process_document_complete_with_page_topics(
+                            file_path=selected_file_path,
+                            output_dir=OUTPUT_DIR,
+                            parse_method=PARSE_METHOD,
+                        )
+                    )
                 st.session_state.doc_indexed = True
                 st.session_state.current_doc_name = selected_file_name
                 st.session_state.current_working_dir = working_dir
@@ -739,20 +504,18 @@ with st.sidebar:
                 st.session_state.doc_indexed = False
                 st.error(f"处理失败: {str(e)}")
 
-# --- 主聊天界面 ---
+
 st.subheader("💬 知识库问答")
 if st.session_state.current_doc_name:
     st.caption(f"当前知识库文档：{st.session_state.current_doc_name}")
 
-# 回显历史消息
 for msg in st.session_state.messages:
     st.chat_message(msg["role"]).write(msg["content"])
 
-# 处理输入
 if prompt := st.chat_input("基于文档内容提问..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     st.chat_message("user").write(prompt)
-    
+
     if st.session_state.rag_service and st.session_state.doc_indexed:
         if not st.session_state.current_working_dir:
             st.error("当前文档未绑定缓存目录，请先重新解析文档。")
@@ -760,9 +523,10 @@ if prompt := st.chat_input("基于文档内容提问..."):
 
         with st.chat_message("assistant"):
             with st.spinner("思考中..."):
-                # 基于 AgentLoop 的问答接口
                 print(f"用户提问: {prompt}")
-                agent_loop = st.session_state.rag_service.get_agent_loop(st.session_state.current_working_dir)
+                agent_loop = st.session_state.rag_service.get_agent_loop(
+                    st.session_state.current_working_dir
+                )
                 result = run_async(
                     agent_loop.process_message(
                         prompt,
