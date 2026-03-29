@@ -37,9 +37,8 @@ TEXT_LLM_MODEL = get_env_str("TEXT_LLM_MODEL", "gpt-4o-mini")
 VISION_LLM_MODEL = get_env_str("VISION_LLM_MODEL", "gpt-4o")
 AGENT_PROVIDER = get_env_str("AGENT_PROVIDER", "openai").strip().lower()
 AGENT_MODEL = get_env_str("AGENT_MODEL", "gpt-4o")
-LITELLM_API_KEY = get_env_str("LITELLM_API_KEY", "")
-LITELLM_BASE_URL = get_env_str("LITELLM_BASE_URL", "")
-LITELLM_PROVIDER_NAME = get_env_str("LITELLM_PROVIDER_NAME", "").strip().lower()
+ANTHROPIC_API_KEY = get_env_str("ANTHROPIC_API_KEY", "")
+ANTHROPIC_BASE_URL = get_env_str("ANTHROPIC_BASE_URL", "")
 
 EMBEDDING_MODEL = get_env_str("EMBEDDING_MODEL", "text-embedding-3-large")
 EMBEDDING_DIM = get_env_int("EMBEDDING_DIM", 3072)
@@ -72,7 +71,7 @@ try:
     from lightrag.utils import EmbeddingFunc
     from raganything import RAGAnything, RAGAnythingConfig
     from rag_agent.agent.loop import AgentLoop
-    from rag_agent.llm import LiteLLMProvider, OpenAIProvider
+    from rag_agent.llm import AnthropicProvider, OpenAIProvider
 except ImportError as e:
     st.error(
         f"❌ 严重错误：无法导入 RAG-Anything 库！\n请确保 app.py 位于项目根目录下。\n详细报错: {e}"
@@ -235,21 +234,19 @@ class RAGService:
                 default_model=AGENT_MODEL,
             )
 
-        if AGENT_PROVIDER == "litellm":
-            if LiteLLMProvider is None:
-                raise RuntimeError("LiteLLMProvider 不可用，请安装 litellm 并检查 rag_agent.llm 导入。")
-            litellm_key = LITELLM_API_KEY or self.api_key
-            litellm_base = LITELLM_BASE_URL or self.base_url
-            litellm_provider_name = LITELLM_PROVIDER_NAME or None
-            return LiteLLMProvider(
-                api_key=litellm_key,
-                api_base=litellm_base,
+        if AGENT_PROVIDER == "anthropic":
+            if AnthropicProvider is None:
+                raise RuntimeError("AnthropicProvider 不可用，请检查 anthropic 依赖与 rag_agent.llm 导入。")
+            anthropic_key = ANTHROPIC_API_KEY or self.api_key
+            anthropic_base = ANTHROPIC_BASE_URL or self.base_url
+            return AnthropicProvider(
+                api_key=anthropic_key,
+                api_base=anthropic_base,
                 default_model=AGENT_MODEL,
-                provider_name=litellm_provider_name,
             )
 
         raise RuntimeError(
-            f"不支持的 AGENT_PROVIDER: {AGENT_PROVIDER}。请使用 'openai' 或 'litellm'。"
+            f"不支持的 AGENT_PROVIDER: {AGENT_PROVIDER}。请使用 'openai' 或 'anthropic'。"
         )
 
 

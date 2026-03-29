@@ -4,9 +4,8 @@ Usage:
     # OpenAI path
     OPENAI_API_KEY=... LLM_PROVIDER=openai python -m rag_agent.agent.validate_loop
 
-    # LiteLLM path (supports GPT / Claude)
-    OPENAI_API_KEY=... LLM_PROVIDER=litellm LLM_MODEL=gpt-4o-mini python -m rag_agent.agent.validate_loop
-    ANTHROPIC_API_KEY=... LLM_PROVIDER=litellm LLM_MODEL=claude-3-5-sonnet-latest python -m rag_agent.agent.validate_loop
+    # Anthropic path (Claude)
+    ANTHROPIC_API_KEY=... LLM_PROVIDER=anthropic LLM_MODEL=claude-3-5-sonnet-latest python -m rag_agent.agent.validate_loop
 
 Optional env:
     LLM_API_BASE=http://localhost:8000/v1
@@ -35,14 +34,14 @@ if __package__ is None or __package__ == "":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from rag_agent.agent.loop import AgentLoop
-from rag_agent.llm.litellm_provider import LiteLLMProvider
+from rag_agent.llm.anthropic_provider import AnthropicProvider
 from rag_agent.llm.openai_provider import OpenAIProvider
 
 
 # ---------------------------------------------------------------------------
 # Inline config: edit these values directly for local validation
 # ---------------------------------------------------------------------------
-PROVIDER_KIND = "litellm"  # "openai" or "litellm"
+PROVIDER_KIND = "anthropic"  # "openai" or "anthropic"
 MODEL = "claude-sonnet-4-6"
 LLM_API_BASE: str | None = "https://yunwu.ai/v1"
 
@@ -203,22 +202,16 @@ async def main() -> None:
     retrieve_chunk_top_k = RETRIEVE_CHUNK_TOP_K
     question = TEST_QUESTION
 
-    if provider_kind == "litellm":
-        if "claude" in model.lower() or model.lower().startswith("anthropic/"):
-            api_key = ANTHROPIC_API_KEY.strip()
-            if not api_key:
-                raise SystemExit("Missing ANTHROPIC_API_KEY for Claude model")
-            provider = LiteLLMProvider(api_key=api_key, api_base=api_base, default_model=model)
-        else:
-            api_key = OPENAI_API_KEY.strip()
-            if not api_key:
-                raise SystemExit("Missing OPENAI_API_KEY for GPT model")
-            provider = LiteLLMProvider(api_key=api_key, api_base=api_base, default_model=model)
+    if provider_kind == "anthropic":
+        api_key = ANTHROPIC_API_KEY.strip()
+        if not api_key:
+            raise SystemExit("Missing ANTHROPIC_API_KEY")
+        provider = AnthropicProvider(api_key=api_key, api_base=api_base, default_model=model)
     else:
         api_key = OPENAI_API_KEY.strip()
-        if not api_key:
-            raise SystemExit("Missing OPENAI_API_KEY")
-        provider = OpenAIProvider(api_key=api_key, api_base=api_base, default_model=model)
+        #if not api_key:
+         #   raise SystemExit("Missing OPENAI_API_KEY")
+        #provider = OpenAIProvider(api_key=api_key, api_base=api_base, default_model=model)
 
     rag_api_key = (RAG_API_KEY or "").strip() or api_key
     rag_api_base = (RAG_API_BASE or "").strip() or api_base

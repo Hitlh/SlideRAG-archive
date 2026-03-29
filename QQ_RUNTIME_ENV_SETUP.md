@@ -1,7 +1,7 @@
 # QQ Runtime 正式版 `.env` 配置说明
 
 本说明对应启动文件：
-- `rag_agent/channels/qq_runtime_prod.py`
+- `client/qq_runtime.py`
 
 该版本会优先读取项目根目录 `.env`，并支持你在 shell 里临时覆盖同名环境变量。
 
@@ -17,7 +17,7 @@ pip install qq-botpy
 - `raganything`
 - `lightrag`
 - `openai`（当 `AGENT_PROVIDER=openai`）
-- `litellm`（当 `AGENT_PROVIDER=litellm`）
+- `anthropic`（当 `AGENT_PROVIDER=anthropic`）
 
 ## 2. 在项目根目录创建 `.env`
 
@@ -35,21 +35,26 @@ QQ_ALLOW_FROM=*                     # 或逗号分隔: openid1,openid2
 QQ_MSG_FORMAT=plain                 # plain 或 markdown
 
 # -------------------- Agent / Provider --------------------
-AGENT_PROVIDER=openai               # openai 或 litellm
+AGENT_PROVIDER=openai               # openai 或 anthropic
 AGENT_MODEL=gpt-4o
 OPENAI_API_KEY=你的OpenAI兼容Key
 OPENAI_BASE_URL=https://yunwu.ai/v1
 
-# litellm可选（仅 AGENT_PROVIDER=litellm 时需要）
-LITELLM_API_KEY=
-LITELLM_BASE_URL=
-LITELLM_PROVIDER_NAME=
+# anthropic可选（仅 AGENT_PROVIDER=anthropic 时需要）
+ANTHROPIC_API_KEY=
+ANTHROPIC_BASE_URL=
 
 # -------------------- RAG / parse --------------------
-QQ_RAG_WORKING_DIR=./rag_storage_qq_prod
-QQ_TARGET_FILE=./example1.pdf       # 建议写绝对路径或相对项目根路径
-QQ_INGEST_BEFORE_START=true
+QQ_RAG_WORKING_DIR=./rag_storage_by_file
+QQ_RUNTIME_STATE_DIR=./rag_storage_qq_test
+QQ_UPLOADED_DOCS_DIR=./uploaded_docs
+QQ_TARGET_FILE=./example1.pdf       # 启动默认文件；也可在 QQ 中发 /file 文件名 切换
 QQ_INGEST_OUTPUT_DIR=./output
+
+# 启动后就绪提示（可选）
+QQ_STARTUP_NOTIFY_ENABLED=true
+QQ_STARTUP_NOTIFY_MESSAGE=rag agent is ready.
+QQ_STARTUP_NOTIFY_CHAT_ID=
 
 PARSER=mineru
 PARSE_METHOD=auto
@@ -74,13 +79,13 @@ EMBEDDING_MAX_TOKEN_SIZE=8192
 推荐模块方式：
 
 ```bash
-python -m rag_agent.channels.qq_runtime_prod
+python -m client.qq_runtime
 ```
 
 也支持脚本方式：
 
 ```bash
-python rag_agent/channels/qq_runtime_prod.py
+python client/qq_runtime.py
 ```
 
 ## 4. 常见问题
@@ -94,8 +99,8 @@ python rag_agent/channels/qq_runtime_prod.py
 - 路径建议使用绝对路径，避免工作目录差异
 
 3. 启动很慢
-- 若 `QQ_INGEST_BEFORE_START=true`，会先做文档 ingest
-- 已建好索引可改成 `false` 加速启动
+- 若设置了 `QQ_TARGET_FILE`，启动时会先做文档 ingest
+- 已建好索引可先清空 `QQ_TARGET_FILE`，启动后通过 `/file 文件名` 进行切换
 
 4. 收不到消息
 - 检查 `QQ_ALLOW_FROM` 是否限制了 sender

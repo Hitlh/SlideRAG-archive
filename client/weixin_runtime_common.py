@@ -39,9 +39,8 @@ class WeixinRuntimeSettings:
     vision_llm_model: str
     agent_provider: str
     agent_model: str
-    litellm_api_key: str
-    litellm_base_url: str
-    litellm_provider_name: str
+    anthropic_api_key: str
+    anthropic_base_url: str
     embedding_model: str
     embedding_dim: int
     embedding_max_token_size: int
@@ -101,9 +100,8 @@ def load_settings(target_file_override: str | None = None) -> WeixinRuntimeSetti
         vision_llm_model=get_env_str("VISION_LLM_MODEL", "gpt-4o"),
         agent_provider=get_env_str("AGENT_PROVIDER", "openai").lower(),
         agent_model=get_env_str("AGENT_MODEL", "gpt-4o"),
-        litellm_api_key=get_env_str("LITELLM_API_KEY", ""),
-        litellm_base_url=get_env_str("LITELLM_BASE_URL", ""),
-        litellm_provider_name=get_env_str("LITELLM_PROVIDER_NAME", "").lower(),
+        anthropic_api_key=get_env_str("ANTHROPIC_API_KEY", ""),
+        anthropic_base_url=get_env_str("ANTHROPIC_BASE_URL", ""),
         embedding_model=get_env_str("EMBEDDING_MODEL", "text-embedding-3-large"),
         embedding_dim=get_env_int("EMBEDDING_DIM", 3072),
         embedding_max_token_size=get_env_int("EMBEDDING_MAX_TOKEN_SIZE", 8192),

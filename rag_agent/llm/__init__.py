@@ -8,14 +8,14 @@ except ModuleNotFoundError:  # pragma: no cover - optional dependency at import 
 	OpenAIProvider = None  # type: ignore[assignment]
 
 try:
-	from .litellm_provider import LiteLLMProvider
+	from .anthropic_provider import AnthropicProvider
 except ModuleNotFoundError:  # pragma: no cover - optional dependency at import time
-	LiteLLMProvider = None  # type: ignore[assignment]
+	AnthropicProvider = None  # type: ignore[assignment]
 
 __all__ = [
 	"LLMProvider",
 	"LLMResponse",
 	"ToolCallRequest",
 	"OpenAIProvider",
-	"LiteLLMProvider",
+	"AnthropicProvider",
 ]
