@@ -1,14 +1,7 @@
 <div align="center">
-  <table align="center">
-    <tr>
-      <td>
-        <img src="./assets/mylogo.png" width="70" height="70" alt="PPT-RAG Logo">
-      </td>
-      <td>
-        <h1>PPT-RAG</h1>
-      </td>
-    </tr>
-  </table>
+  <h1>
+    <img src="./assets/mylogo.png" width="56" height="56" alt="PPT-RAG Logo" valign="middle"> PPT-RAG
+  </h1>
   <p><strong>PPT-Centric Multimodal RAG for Study Preview & Exam Review</strong></p>
   <p>
     <img src="https://img.shields.io/badge/Python-3.10+-2b6cb0?style=for-the-badge&logo=python&logoColor=white" alt="Python">
