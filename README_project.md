@@ -1,6 +1,6 @@
 <div align="center">
   <h1>
-    <img src="./assets/mylogo.png" width="56" height="56" alt="PPT-RAG Logo" valign="middle"> PPT-RAG
+    <img src="./assets/mylogo.png" width="60" height="56" alt="PPT-RAG Logo" valign="middle"> PPT-RAG
   </h1>
   <p><strong>PPT-Centric Multimodal RAG for Study Preview & Exam Review</strong></p>
   <p>
