@@ -16,11 +16,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from client.runtime_common_shared import build_provider, build_rag_instance
 from client.weixin_runtime_common import load_settings
-from client.qq_runtime_common import (
-    build_provider,
-    build_rag_instance,
-)
 from client.weixin_runtime_common import (
     SWITCH_EXIT_CODE,
     WeixinRuntimeSettings,
