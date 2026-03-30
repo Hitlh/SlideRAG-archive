@@ -1,7 +1,7 @@
 """Validate session control in AgentLoop without real model API.
 
 Usage:
-    python -m rag_agent.agent.validate_session_loop
+    python -m tests.agent.validate_session_loop
 """
 
 from __future__ import annotations

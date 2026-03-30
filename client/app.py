@@ -34,7 +34,7 @@ OPENAI_API_KEY = get_env_str("OPENAI_API_KEY", "")
 OPENAI_BASE_URL = get_env_str("OPENAI_BASE_URL", "https://api.yunwu.ai/v1")
 
 TEXT_LLM_MODEL = get_env_str("TEXT_LLM_MODEL", "gpt-4o-mini")
-VISION_LLM_MODEL = get_env_str("VISION_LLM_MODEL", "gpt-4o")
+VLM_MODEL = get_env_str("VLM_MODEL", get_env_str("VISION_LLM_MODEL", "gpt-4o"))
 AGENT_PROVIDER = get_env_str("AGENT_PROVIDER", "openai").strip().lower()
 AGENT_MODEL = get_env_str("AGENT_MODEL", "gpt-4o")
 ANTHROPIC_API_KEY = get_env_str("ANTHROPIC_API_KEY", "")
@@ -155,7 +155,7 @@ class RAGService:
         ):
             if messages:
                 return openai_complete_if_cache(
-                    VISION_LLM_MODEL,
+                    VLM_MODEL,
                     "",
                     system_prompt=None,
                     history_messages=[],
@@ -166,7 +166,7 @@ class RAGService:
                 )
             if image_data:
                 return openai_complete_if_cache(
-                    VISION_LLM_MODEL,
+                    VLM_MODEL,
                     "",
                     system_prompt=None,
                     history_messages=[],

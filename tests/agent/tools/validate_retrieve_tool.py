@@ -1,7 +1,7 @@
 """Validate RetrieveTool with a fake RAGAnything-like object.
 
 Usage:
-    python -m rag_agent.agent.tools.validate_retrieve_tool
+    python -m tests.agent.tools.validate_retrieve_tool
 """
 
 from __future__ import annotations

@@ -2,10 +2,10 @@
 
 Usage:
     # OpenAI path
-    OPENAI_API_KEY=... LLM_PROVIDER=openai python -m rag_agent.agent.validate_loop
+    OPENAI_API_KEY=... LLM_PROVIDER=openai python -m tests.agent.validate_loop
 
     # Anthropic path (Claude)
-    ANTHROPIC_API_KEY=... LLM_PROVIDER=anthropic LLM_MODEL=claude-3-5-sonnet-latest python -m rag_agent.agent.validate_loop
+    ANTHROPIC_API_KEY=... LLM_PROVIDER=anthropic LLM_MODEL=claude-3-5-sonnet-latest python -m tests.agent.validate_loop
 
 Optional env:
     LLM_API_BASE=http://localhost:8000/v1
@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 if __package__ is None or __package__ == "":
-    # Allow direct execution via: python rag_agent/agent/validate_loop.py
+    # Allow direct execution via: python tests/agent/validate_loop.py
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from rag_agent.agent.loop import AgentLoop
