@@ -136,8 +136,19 @@ class ProcessorMixin:
 
         return doc_id
 
+    def _resolve_summary_language(self) -> str:
+        """Resolve summary language from SUMMARY_LANGUAGE env var."""
+        raw = str(os.getenv("SUMMARY_LANGUAGE", "English") or "").strip().lower()
+        if raw in {"en", "eng", "english"}:
+            return "English"
+        return "Chinese"
+
     def _generate_page_topics_cache_key(
-        self, content_list: List[Dict[str, Any]], use_llm: bool, max_chars: int
+        self,
+        content_list: List[Dict[str, Any]],
+        use_llm: bool,
+        max_chars: int,
+        summary_language: str,
     ) -> str:
         """
         Generate cache key for page topics based on content and parameters.
@@ -155,6 +166,7 @@ class ProcessorMixin:
             "doc_id": doc_id,
             "use_llm": bool(use_llm),
             "max_chars": int(max_chars),
+            "summary_language": str(summary_language),
         }
         cache_str = json.dumps(cache_data, sort_keys=True, ensure_ascii=False)
         return hashlib.md5(cache_str.encode()).hexdigest()
@@ -225,6 +237,7 @@ class ProcessorMixin:
         content_list: List[Dict[str, Any]],
         use_llm: bool,
         max_chars: int,
+        summary_language: str,
     ) -> Dict[int, str] | None:
         """
         Get cached page topics if available and valid.
@@ -250,6 +263,7 @@ class ProcessorMixin:
             current_config = {
                 "use_llm": bool(use_llm),
                 "max_chars": int(max_chars),
+                "summary_language": str(summary_language),
             }
 
             if cached_config != current_config:
@@ -281,6 +295,7 @@ class ProcessorMixin:
         page_topics: Dict[int, str],
         use_llm: bool,
         max_chars: int,
+        summary_language: str,
     ) -> None:
         """
         Store page topics in cache.
@@ -297,6 +312,7 @@ class ProcessorMixin:
                     "topic_config": {
                         "use_llm": bool(use_llm),
                         "max_chars": int(max_chars),
+                        "summary_language": str(summary_language),
                     },
                     "cached_at": time.time(),
                     "cache_version": "1.0",
@@ -405,7 +421,10 @@ class ProcessorMixin:
         return result
 
     async def _describe_image_for_topic(
-        self, image_item: Dict[str, Any], page_context: str
+        self,
+        image_item: Dict[str, Any],
+        page_context: str,
+        summary_language: str,
     ) -> str:
         """Generate a short description for an image using the vision model with page context."""
         if not isinstance(image_item, dict):
@@ -422,10 +441,17 @@ class ProcessorMixin:
         ctx = (page_context or "").strip()
         ctx_snippet = ctx[:500]  # keep prompt compact
 
-        prompt = (
-            "请结合下方页面文字上下文，用一句中文短句概括这张幻灯片图片的主要内容，输出纯文本。\n"
-            f"上下文：{ctx_snippet}"
-        )
+        if str(summary_language).lower() == "english":
+            prompt = (
+                "Using the page text context below, summarize the main content of this slide image "
+                "in one short English sentence. Output plain text only.\n"
+                f"Context: {ctx_snippet}"
+            )
+        else:
+            prompt = (
+                "请结合下方页面文字上下文，用一句中文短句概括这张幻灯片图片的主要内容，输出纯文本。\n"
+                f"上下文：{ctx_snippet}"
+            )
 
         try:
             response = await self._call_vision_model(
@@ -863,13 +889,18 @@ class ProcessorMixin:
             and hasattr(self, "llm_model_func")
             and self.llm_model_func is not None
         )
+        summary_language = self._resolve_summary_language()
 
         # Check cache first
         cache_key = self._generate_page_topics_cache_key(
-            content_list, effective_use_llm, max_chars
+            content_list, effective_use_llm, max_chars, summary_language
         )
         cached_topics = await self._get_cached_page_topics(
-            cache_key, content_list, effective_use_llm, max_chars
+            cache_key,
+            content_list,
+            effective_use_llm,
+            max_chars,
+            summary_language,
         )
         if cached_topics is not None:
             self._page_topics_dict = cached_topics
@@ -924,11 +955,16 @@ class ProcessorMixin:
 
             # Second pass: handle images with context-aware description
             image_parts: List[str] = []
+            image_tag = "Image" if summary_language == "English" else "图片"
+            caption_tag = "Caption" if summary_language == "English" else "图注"
+            footnote_tag = "Footnotes" if summary_language == "English" else "脚注"
             for i in items:
                 if i.get("type") == "image":
-                    image_desc = await self._describe_image_for_topic(i, page_context)
+                    image_desc = await self._describe_image_for_topic(
+                        i, page_context, summary_language
+                    )
                     if image_desc:
-                        image_parts.append(f"Image: {image_desc}")
+                        image_parts.append(f"{image_tag}: {image_desc}")
 
                     captions = i.get("image_caption") or i.get("img_caption") or []
                     footnotes = i.get("image_footnote") or []
@@ -943,13 +979,16 @@ class ProcessorMixin:
                         )
 
                     if isinstance(captions, str) and captions.strip():
-                        image_parts.append(f"Caption: {captions.strip()}")
+                        image_parts.append(f"{caption_tag}: {captions.strip()}")
                     if isinstance(footnotes, str) and footnotes.strip():
-                        image_parts.append(f"Footnotes: {footnotes.strip()}")
+                        image_parts.append(f"{footnote_tag}: {footnotes.strip()}")
 
             page_text = "\n".join([p for p in text_parts + image_parts if p])
 
-            fallback_topic = "Page_{0}".format(page_idx)
+            if summary_language == "English":
+                fallback_topic = "Page_{0}".format(page_idx)
+            else:
+                fallback_topic = "第{0}页".format(page_idx)
             if text_parts:
                 first_line = text_parts[0].splitlines()[0].strip()
                 if first_line:
@@ -971,6 +1010,10 @@ class ProcessorMixin:
                 page_content=truncated_text,
                 fallback_topic=fallback_topic,
             )
+            if summary_language == "English":
+                prompt += "\nLanguage requirement: The topic must be in English."
+            else:
+                prompt += "\n语言要求：topic字段必须使用中文。"
 
             try:
                 response = await self._call_llm_model(
@@ -986,7 +1029,12 @@ class ProcessorMixin:
 
         self._page_topics_dict = page_topics
         await self._store_cached_page_topics(
-            cache_key, content_list, page_topics, effective_use_llm, max_chars
+            cache_key,
+            content_list,
+            page_topics,
+            effective_use_llm,
+            max_chars,
+            summary_language,
         )
         return page_topics
 

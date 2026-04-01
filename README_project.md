@@ -106,6 +106,8 @@ Because this project focuses on PPT understanding, install LibreOffice as an ext
 
 Create a `.env` file by copying content from `env.project.example`, then fill in your keys and model settings.
 
+> Note: If you want to tune advanced parser/context behavior (for example, `SUMMARY_LANGUAGE`, hidden-expansion options, and context window settings), edit the **Advanced parser/context options (optional)** section in `env.project.example`.
+
 #### 2.1 API keys and base models
 
 ```env
