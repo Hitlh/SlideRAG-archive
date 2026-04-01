@@ -23,14 +23,22 @@ def build_cli_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Weixin runtime launcher")
     parser.add_argument("--worker", action="store_true", help="Run worker mode directly")
     parser.add_argument("--target-file", default="", help="Worker target file path override")
+    parser.add_argument("-r", "--relogin", action="store_true", help="Force Weixin relogin before startup")
     return parser.parse_args()
 
 
 def main() -> int:
     args = build_cli_args()
     if args.worker:
-        return int(asyncio.run(worker_main(target_file_override=args.target_file or None)))
-    return int(supervisor_main())
+        return int(
+            asyncio.run(
+                worker_main(
+                    target_file_override=args.target_file or None,
+                    force_relogin=bool(args.relogin),
+                )
+            )
+        )
+    return int(supervisor_main(force_relogin=bool(args.relogin)))
 
 
 if __name__ == "__main__":

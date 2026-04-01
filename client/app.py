@@ -60,7 +60,7 @@ WORKING_DIR_ROOT = get_env_str("WORKING_DIR_ROOT", "./rag_storage_by_file")
 REGISTRY_PATH = get_env_str("REGISTRY_PATH", "./uploaded_docs_registry.json")
 
 # ==========================================
-# 🛠️ 1. 环境自检与导包 (Environment Check)
+# 🛠️ 1. Environment Check and Imports
 # ==========================================
 project_root_str = str(PROJECT_ROOT)
 if project_root_str not in sys.path:
@@ -74,12 +74,12 @@ try:
     from rag_agent.llm import AnthropicProvider, OpenAIProvider
 except ImportError as e:
     st.error(
-        f"❌ 严重错误：无法导入 RAG-Anything 库！\n请确保 app.py 位于项目根目录下。\n详细报错: {e}"
+        f"❌ Critical error: Unable to import the RAG-Anything library!\nPlease ensure app.py is located under the project root directory.\nDetails: {e}"
     )
     st.stop()
 
 # ==========================================
-# 🎨 2. 页面配置 (Page Config)
+# 🎨 2. Page Configuration
 # ==========================================
 st.set_page_config(
     page_title="RAG-Anything Pro (Single Doc Edition)",
@@ -89,13 +89,13 @@ st.set_page_config(
 
 
 # ==========================================
-# 🧠 3. 核心引擎服务 (Service Layer)
+# 🧠 3. Core Engine Service Layer
 # ==========================================
 class RAGService:
     """
-    RAG 服务封装类：
-    负责管理 RAGAnything 实例，确保模型常驻内存，
-    避免每次操作都重新加载模型。
+    RAG service wrapper.
+    Manages RAGAnything instances to keep models resident in memory,
+    avoiding reloads on each operation.
     """
 
     def __init__(self, api_key, base_url):
@@ -105,16 +105,16 @@ class RAGService:
         self.agent_loop_pool = {}
 
     def get_engine(self, working_dir):
-        """单进程仅允许创建一次 rag_instance，不允许切换文档。"""
+        """Allow only one rag_instance per process; document switching is not allowed."""
         if working_dir in self.engine_pool:
             return self.engine_pool[working_dir]
 
         if self.engine_pool:
             existing_working_dir = next(iter(self.engine_pool.keys()))
             raise RuntimeError(
-                "当前进程已创建 rag_instance，禁止切换文档。"
-                f"当前缓存目录: {existing_working_dir}；目标缓存目录: {working_dir}。"
-                "如需更改文件，请重启进程后再操作。"
+                "A rag_instance already exists in the current process; switching documents is not allowed. "
+                f"Current cache directory: {existing_working_dir}; target cache directory: {working_dir}. "
+                "To change files, restart the process and try again."
             )
 
         os.makedirs(working_dir, exist_ok=True)
@@ -201,7 +201,7 @@ class RAGService:
         return rag_instance
 
     def get_agent_loop(self, working_dir):
-        """按 working_dir 复用 AgentLoop，确保同一文档会话连续。"""
+        """Reuse AgentLoop by working_dir to keep the same document session continuous."""
         if working_dir in self.agent_loop_pool:
             return self.agent_loop_pool[working_dir]
 
@@ -227,7 +227,7 @@ class RAGService:
     def _build_agent_provider(self):
         if AGENT_PROVIDER == "openai":
             if OpenAIProvider is None:
-                raise RuntimeError("OpenAIProvider 不可用，请检查 rag_agent.llm 导入。")
+                raise RuntimeError("OpenAIProvider is unavailable. Please check rag_agent.llm imports.")
             return OpenAIProvider(
                 api_key=self.api_key,
                 api_base=self.base_url,
@@ -236,7 +236,9 @@ class RAGService:
 
         if AGENT_PROVIDER == "anthropic":
             if AnthropicProvider is None:
-                raise RuntimeError("AnthropicProvider 不可用，请检查 anthropic 依赖与 rag_agent.llm 导入。")
+                raise RuntimeError(
+                    "AnthropicProvider is unavailable. Please check anthropic dependencies and rag_agent.llm imports."
+                )
             anthropic_key = ANTHROPIC_API_KEY or self.api_key
             anthropic_base = ANTHROPIC_BASE_URL or self.base_url
             return AnthropicProvider(
@@ -246,12 +248,12 @@ class RAGService:
             )
 
         raise RuntimeError(
-            f"不支持的 AGENT_PROVIDER: {AGENT_PROVIDER}。请使用 'openai' 或 'anthropic'。"
+            f"Unsupported AGENT_PROVIDER: {AGENT_PROVIDER}. Please use 'openai' or 'anthropic'."
         )
 
 
 # ==========================================
-# 🖥️ 4. 前端界面逻辑 (UI Logic)
+# 🖥️ 4. Frontend UI Logic
 # ==========================================
 
 if "rag_service" not in st.session_state:
@@ -315,7 +317,7 @@ def resolve_working_dir_for_file(file_path):
 
 
 with st.sidebar:
-    st.title("📚 RAG 单文档问答器")
+    st.title("📚 RAG Single-Document QA")
     st.caption("Single Document Parse + QA")
     st.divider()
 
@@ -329,17 +331,17 @@ with st.sidebar:
         st.success(st.session_state.post_parse_success_message)
         st.session_state.post_parse_success_message = ""
 
-    if st.button("🧩 新建rag实例"):
+    if st.button("🧩 Create New rag Instance"):
         try:
             new_port = find_available_port()
-            with st.spinner("新进程启动中，正在等待服务就绪..."):
+            with st.spinner("Starting a new process and waiting for service readiness..."):
                 launch_streamlit_process(new_port, APP_ENTRY_PATH)
                 ready = wait_for_port_listening(new_port, timeout_seconds=20.0)
 
             target = f"http://localhost:{new_port}"
-            st.markdown(f"[打开新进程页面]({target})")
+            st.markdown(f"[Open New Process Page]({target})")
             if ready:
-                st.success(f"已启动新进程，端口: {new_port}")
+                st.success(f"New process started, port: {new_port}")
                 components.html(
                     f"""
                                     <script>
@@ -357,9 +359,11 @@ with st.sidebar:
                     height=0,
                 )
             else:
-                st.warning("新进程已拉起，但服务初始化较慢。请等待几秒后点击上方链接进入。")
+                st.warning(
+                    "The new process has started, but service initialization is slow. Please wait a few seconds and click the link above."
+                )
         except Exception as e:
-            st.error(f"新开进程失败: {str(e)}")
+            st.error(f"Failed to start a new process: {str(e)}")
 
     st.divider()
 
@@ -371,19 +375,19 @@ with st.sidebar:
 
     if has_existing_engine:
         if st.session_state.current_doc_name:
-            st.info(f"当前文档：{st.session_state.current_doc_name}")
+            st.info(f"Current document: {st.session_state.current_doc_name}")
         selected_file_path = st.session_state.current_file_path or None
         selected_file_name = st.session_state.current_doc_name or ""
     else:
         source_mode = st.radio(
-            "文档来源",
-            ["上传新文件", "选择已有文件"],
+            "Document source",
+            ["Upload new file", "Select existing file"],
             horizontal=True,
         )
 
-        if source_mode == "上传新文件":
+        if source_mode == "Upload new file":
             uploaded_file = st.file_uploader(
-                "📄 上传一个文档进行解析",
+                "📄 Upload a document for parsing",
                 type=["pdf", "txt", "docx", "pptx"],
                 accept_multiple_files=False,
             )
@@ -412,7 +416,7 @@ with st.sidebar:
 
                 selected_file_path = target_path
                 selected_file_name = os.path.basename(target_path)
-                st.info(f"已固定存储：{selected_file_name}")
+                st.info(f"Stored at fixed location: {selected_file_name}")
 
         else:
             existing_files = sorted(
@@ -425,14 +429,16 @@ with st.sidebar:
             )
 
             if existing_files:
-                selected_file_name = st.selectbox("📚 选择已上传文档", existing_files)
+                selected_file_name = st.selectbox("📚 Select an uploaded document", existing_files)
                 selected_file_path = os.path.join(DOC_STORE_DIR, selected_file_name)
-                st.info(f"将使用已存储文件：{selected_file_name}")
+                st.info(f"Using stored file: {selected_file_name}")
 
-                confirm_delete = st.checkbox("确认删除当前选中文档", key="confirm_delete_existing_file")
-                if st.button("🗑️ 删除当前选中文档"):
+                confirm_delete = st.checkbox(
+                    "Confirm deletion of the currently selected document", key="confirm_delete_existing_file"
+                )
+                if st.button("🗑️ Delete selected document"):
                     if not confirm_delete:
-                        st.warning("请先勾选确认删除。")
+                        st.warning("Please check the confirmation box first.")
                     else:
                         try:
                             os.remove(selected_file_path)
@@ -448,16 +454,16 @@ with st.sidebar:
                                 st.session_state.current_working_dir = ""
                                 st.session_state.current_file_path = ""
                                 st.session_state.messages = []
-                            st.success(f"已删除：{selected_file_name}")
+                            st.success(f"Deleted: {selected_file_name}")
                             st.rerun()
                         except Exception as e:
-                            st.error(f"删除失败: {str(e)}")
+                            st.error(f"Deletion failed: {str(e)}")
             else:
-                st.warning("固定目录中暂无可用文档，请先上传新文件。")
+                st.warning("No available documents found in the fixed directory. Please upload a new file first.")
 
     if selected_file_path:
         _, planned_working_dir = resolve_working_dir_for_file(selected_file_path)
-        st.caption(f"缓存目录：{planned_working_dir}")
+        st.caption(f"Cache directory: {planned_working_dir}")
 
         current_service = st.session_state.rag_service
         has_existing_engine = bool(current_service and current_service.engine_pool)
@@ -466,11 +472,14 @@ with st.sidebar:
             existing_working_dir = next(iter(current_service.engine_pool.keys()), "")
         switching_file_blocked = has_existing_engine and existing_working_dir != planned_working_dir
         if switching_file_blocked:
-            st.warning("当前进程已创建 rag_instance，不允许更改文件。请重启进程后再选择新文件。")
+            st.warning(
+                "A rag_instance already exists in the current process, so changing files is not allowed. "
+                "Please restart the process before selecting a new file."
+            )
 
-        if st.button("🚀 解析并注入知识库", disabled=switching_file_blocked):
+        if st.button("🚀 Parse and inject into knowledge base", disabled=switching_file_blocked):
             if not OPENAI_API_KEY:
-                st.error("未读取到 OPENAI_API_KEY，请先在 .env 中配置后重试。")
+                st.error("OPENAI_API_KEY was not found. Please configure it in .env and try again.")
                 st.stop()
 
             if st.session_state.rag_service is None:
@@ -480,8 +489,8 @@ with st.sidebar:
             engine = st.session_state.rag_service.get_engine(working_dir)
 
             try:
-                with st.spinner("正在解析文档，请稍候..."):
-                    print(f"开始解析文档: {selected_file_path}")
+                with st.spinner("Parsing document, please wait..."):
+                    print(f"Start parsing document: {selected_file_path}")
                     run_async(
                         engine.process_document_complete_with_page_topics(
                             file_path=selected_file_path,
@@ -494,33 +503,33 @@ with st.sidebar:
                 st.session_state.current_working_dir = working_dir
                 st.session_state.current_file_path = selected_file_path
                 st.session_state.post_parse_success_message = (
-                    f"✅ 解析完成：{selected_file_name}，现在可以问答了。"
+                    f"✅ Parsing complete: {selected_file_name}. You can now start asking questions."
                 )
                 st.rerun()
             except Exception as e:
                 st.session_state.doc_indexed = False
-                st.error(f"处理失败: {str(e)}")
+                st.error(f"Processing failed: {str(e)}")
 
 
-st.subheader("💬 知识库问答")
+st.subheader("💬 Knowledge Base Q&A")
 if st.session_state.current_doc_name:
-    st.caption(f"当前知识库文档：{st.session_state.current_doc_name}")
+    st.caption(f"Current knowledge-base document: {st.session_state.current_doc_name}")
 
 for msg in st.session_state.messages:
     st.chat_message(msg["role"]).write(msg["content"])
 
-if prompt := st.chat_input("基于文档内容提问..."):
+if prompt := st.chat_input("Ask a question based on the document..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     st.chat_message("user").write(prompt)
 
     if st.session_state.rag_service and st.session_state.doc_indexed:
         if not st.session_state.current_working_dir:
-            st.error("当前文档未绑定缓存目录，请先重新解析文档。")
+            st.error("The current document is not bound to a cache directory. Please re-parse the document first.")
             st.stop()
 
         with st.chat_message("assistant"):
-            with st.spinner("思考中..."):
-                print(f"用户提问: {prompt}")
+            with st.spinner("Thinking..."):
+                print(f"User question: {prompt}")
                 agent_loop = st.session_state.rag_service.get_agent_loop(
                     st.session_state.current_working_dir
                 )
@@ -534,9 +543,9 @@ if prompt := st.chat_input("基于文档内容提问..."):
                 response = result.final_answer or ""
                 st.write(response)
                 if result.tools_used:
-                    st.caption(f"工具调用: {', '.join(result.tools_used)}")
+                    st.caption(f"Tools used: {', '.join(result.tools_used)}")
         st.session_state.messages.append({"role": "assistant", "content": str(response)})
     elif st.session_state.rag_service and not st.session_state.doc_indexed:
-        st.error("请先上传并解析一个文档，再开始问答。")
+        st.error("Please upload and parse a document before starting Q&A.")
     else:
-        st.error("请先在左侧初始化引擎！")
+        st.error("Please initialize the engine from the left panel first.")

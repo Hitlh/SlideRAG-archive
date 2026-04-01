@@ -25,8 +25,6 @@ dependencies = [
     "lightrag-hku",
     "mineru[core]",
     "tqdm",
-    "httpx",
-    "qrcode[pil]",
     "anthropic",
     "openai",
     "streamlit",

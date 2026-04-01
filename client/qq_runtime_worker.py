@@ -52,7 +52,7 @@ async def handle_switch_command(
             OutboundMessage(
                 channel=channel,
                 chat_id=chat_id,
-                content="用法：/file 文件名（例如：/file example1.pdf）",
+                content="Usage: /file <filename> (e.g., /file example1.pdf)",
                 metadata={"message_id": message_id},
             )
         )
@@ -65,8 +65,8 @@ async def handle_switch_command(
                 channel=channel,
                 chat_id=chat_id,
                 content=(
-                    f"未找到文件：{argument}。"
-                    f"请先把文件放到目录：{settings.uploaded_docs_dir}"
+                    f"File not found: {argument}. "
+                    f"Please place the file in: {settings.uploaded_docs_dir}"
                 ),
                 metadata={"message_id": message_id},
             )
@@ -78,7 +78,7 @@ async def handle_switch_command(
             OutboundMessage(
                 channel=channel,
                 chat_id=chat_id,
-                content=f"当前已在使用该文件：{resolved.name}",
+                content=f"This file is already in use: {resolved.name}",
                 metadata={"message_id": message_id},
             )
         )
@@ -88,7 +88,7 @@ async def handle_switch_command(
         OutboundMessage(
             channel=channel,
             chat_id=chat_id,
-            content=f"收到，正在切换到文件：{resolved.name}，请稍候...",
+            content=f"Received. Switching to file: {resolved.name}. Please wait...",
             metadata={"message_id": message_id},
         )
     )
@@ -154,7 +154,7 @@ async def inbound_worker(
                 OutboundMessage(
                     channel=msg.channel,
                     chat_id=msg.chat_id,
-                    content=f"处理消息时出错：{exc}",
+                    content=f"Error while processing message: {exc}",
                     metadata={"message_id": msg.metadata.get("message_id")},
                 )
             )

@@ -109,7 +109,7 @@ async def inbound_agent_worker(bus: MessageBus, agent_loop: AgentLoop, settings)
                 OutboundMessage(
                     channel=msg.channel,
                     chat_id=msg.chat_id,
-                    content=f"处理消息时出错：{exc}",
+                    content=f"Error while processing message: {exc}",
                     metadata={"message_id": msg.metadata.get("message_id")},
                 )
             )
@@ -130,7 +130,7 @@ async def handle_switch_command(
             OutboundMessage(
                 channel=channel,
                 chat_id=chat_id,
-                content="用法：/file 文件名（例如：/file example1.pdf）",
+                content="Usage: /file <filename> (e.g., /file example1.pdf)",
                 metadata={"message_id": message_id},
             )
         )
@@ -143,8 +143,8 @@ async def handle_switch_command(
                 channel=channel,
                 chat_id=chat_id,
                 content=(
-                    f"未找到文件：{argument}。"
-                    f"请先把文件放到目录：{settings.uploaded_docs_dir}"
+                    f"File not found: {argument}. "
+                    f"Please place the file in: {settings.uploaded_docs_dir}"
                 ),
                 metadata={"message_id": message_id},
             )
@@ -156,7 +156,7 @@ async def handle_switch_command(
             OutboundMessage(
                 channel=channel,
                 chat_id=chat_id,
-                content=f"当前已在使用该文件：{resolved.name}",
+                content=f"This file is already in use: {resolved.name}",
                 metadata={"message_id": message_id},
             )
         )
@@ -166,7 +166,7 @@ async def handle_switch_command(
         OutboundMessage(
             channel=channel,
             chat_id=chat_id,
-            content=f"收到，正在切换到文件：{resolved.name}，请稍候...",
+            content=f"Received. Switching to file: {resolved.name}. Please wait...",
             metadata={"message_id": message_id},
         )
     )
@@ -233,7 +233,7 @@ async def inbound_agent_worker_with_switch(
                 OutboundMessage(
                     channel=msg.channel,
                     chat_id=msg.chat_id,
-                    content=f"处理消息时出错：{exc}",
+                    content=f"Error while processing message: {exc}",
                     metadata={"message_id": msg.metadata.get("message_id")},
                 )
             )
@@ -327,7 +327,10 @@ async def send_startup_ready_notification(channel: WeixinChannel, settings: Weix
         )
 
 
-async def worker_main(target_file_override: str | None = None) -> int:
+async def worker_main(
+    target_file_override: str | None = None,
+    force_relogin: bool = False,
+) -> int:
     """Start Weixin runtime and return process exit code."""
     settings = load_settings(target_file_override=target_file_override)
     if not settings.weixin_config.enabled:
@@ -356,6 +359,13 @@ async def worker_main(target_file_override: str | None = None) -> int:
 
     bus = MessageBus()
     weixin_channel = WeixinChannel(config=settings.weixin_config, bus=bus)
+
+    if force_relogin:
+        logger.info("Force relogin enabled, clearing cached session and logging in again")
+        relogin_ok = await weixin_channel.login(force=True)
+        if not relogin_ok:
+            logger.error("Force relogin failed. Stop worker startup.")
+            return 1
 
     stop_event = asyncio.Event()
     switch_state = RuntimeSwitchState(event=asyncio.Event())
@@ -419,9 +429,17 @@ def build_worker_cli_args() -> argparse.Namespace:
     """Parse CLI args for direct worker execution."""
     parser = argparse.ArgumentParser(description="Weixin runtime worker process")
     parser.add_argument("--target-file", default="", help="Worker target file path override")
+    parser.add_argument("-r", "--relogin", action="store_true", help="Force Weixin relogin before startup")
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = build_worker_cli_args()
-    raise SystemExit(asyncio.run(worker_main(target_file_override=args.target_file or None)))
+    raise SystemExit(
+        asyncio.run(
+            worker_main(
+                target_file_override=args.target_file or None,
+                force_relogin=bool(args.relogin),
+            )
+        )
+    )

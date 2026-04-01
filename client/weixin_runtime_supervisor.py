@@ -24,11 +24,13 @@ from client.weixin_runtime_common import (
 )
 
 
-def run_worker_process(target_file_path: Path | None) -> int:
+def run_worker_process(target_file_path: Path | None, *, force_relogin: bool = False) -> int:
     """Start worker process and return its exit code."""
     cmd = [sys.executable, "-m", "client.weixin_runtime_worker"]
     if target_file_path is not None:
         cmd.extend(["--target-file", str(target_file_path)])
+    if force_relogin:
+        cmd.append("--relogin")
 
     child = subprocess.Popen(cmd, cwd=str(PROJECT_ROOT))
     try:
@@ -43,17 +45,23 @@ def run_worker_process(target_file_path: Path | None) -> int:
         return 130
 
 
-def supervisor_main() -> int:
+def supervisor_main(*, force_relogin: bool = False) -> int:
     """Run supervisor loop until worker exits normally."""
     settings = load_settings()
     current_target = settings.target_file_path
+    relogin_on_next_start = force_relogin
 
     while True:
         req_path = switch_request_path(settings)
         req_path.unlink(missing_ok=True)
 
-        logger.info("Supervisor starting worker with target_file_path={}", current_target)
-        exit_code = run_worker_process(current_target)
+        logger.info(
+            "Supervisor starting worker with target_file_path={} force_relogin={}",
+            current_target,
+            relogin_on_next_start,
+        )
+        exit_code = run_worker_process(current_target, force_relogin=relogin_on_next_start)
+        relogin_on_next_start = False
 
         if exit_code != SWITCH_EXIT_CODE:
             logger.info("Worker exited with code {}", exit_code)
