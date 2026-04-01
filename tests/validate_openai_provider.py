@@ -1,7 +1,7 @@
 """Manual validation script for OpenAIProvider.
 
 Usage:
-    OPENAI_API_KEY=... python -m tests.llm.validate_openai_provider
+    OPENAI_API_KEY=... python -m tests.validate_openai_provider
 Optional env:
     OPENAI_BASE_URL=http://localhost:8000/v1
     OPENAI_MODEL=gpt-4o-mini
@@ -15,8 +15,8 @@ import sys
 from pathlib import Path
 
 if __package__ is None or __package__ == "":
-    # Allow running via: python tests/llm/validate_openai_provider.py
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    # Allow running via: python tests/validate_openai_provider.py
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rag_agent.llm.openai_provider import OpenAIProvider
 

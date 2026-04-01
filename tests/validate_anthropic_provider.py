@@ -1,7 +1,7 @@
 """Manual validation script for AnthropicProvider.
 
 Usage:
-    ANTHROPIC_API_KEY=... python -m tests.llm.validate_anthropic_provider
+    ANTHROPIC_API_KEY=... python -m tests.validate_anthropic_provider
 
 Optional env:
     ANTHROPIC_BASE_URL=https://api.anthropic.com
@@ -20,8 +20,8 @@ import sys
 from pathlib import Path
 
 if __package__ is None or __package__ == "":
-    # Allow running via: python tests/llm/validate_anthropic_provider.py
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    # Allow running via: python tests/validate_anthropic_provider.py
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rag_agent.llm.anthropic_provider import AnthropicProvider
 

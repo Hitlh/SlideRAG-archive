@@ -1,7 +1,7 @@
 """Validate minimal memory control in AgentLoop.
 
 Usage:
-    python -m tests.agent.validate_memory_control
+    python -m tests.validate_memory_control
 """
 
 from __future__ import annotations

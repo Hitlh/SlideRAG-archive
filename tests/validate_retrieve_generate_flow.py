@@ -1,7 +1,7 @@
 """End-to-end validation: retrieve-only AgentLoop workflow.
 
 Usage:
-    python -m tests.agent.tools.validate_retrieve_generate_flow
+    python -m tests.validate_retrieve_generate_flow
 
 Optional env:
     OPENAI_API_KEY=...
@@ -32,8 +32,8 @@ from typing import Any
 from dotenv import load_dotenv
 
 if __package__ is None or __package__ == "":
-    # Allow direct execution via: python tests/agent/tools/validate_retrieve_generate_flow.py
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    # Allow direct execution via: python tests/validate_retrieve_generate_flow.py
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from lightrag.llm.openai import openai_complete_if_cache, openai_embed
 from lightrag.utils import EmbeddingFunc

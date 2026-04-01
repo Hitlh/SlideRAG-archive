@@ -1,7 +1,7 @@
 """Validate ImageUnderstandTool with a fake rag vision model function.
 
 Usage:
-    python -m tests.agent.tools.validate_image_understand_tool
+    python -m tests.validate_image_understand_tool
 """
 
 from __future__ import annotations
