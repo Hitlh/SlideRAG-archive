@@ -53,10 +53,10 @@ channels = [
 ]
 
 [project.urls]
-Homepage = ""
-Documentation = ""
-Repository = ""
-Issues = ""
+Homepage = "https://github.com/Hitlh/SlideRAG"
+Documentation = "https://github.com/Hitlh/SlideRAG/blob/main/README.md"
+Repository = "https://github.com/Hitlh/SlideRAG"
+Issues = "https://github.com/Hitlh/SlideRAG/issues"
 
 [tool.uv]
 dev-dependencies = [

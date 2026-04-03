@@ -74,7 +74,7 @@ try:
     from rag_agent.llm import AnthropicProvider, OpenAIProvider
 except ImportError as e:
     st.error(
-        f"❌ Critical error: Unable to import the RAG-Anything library!\nPlease ensure app.py is located under the project root directory.\nDetails: {e}"
+        f"❌ Critical error: Unable to import SlideRAG core libraries!\nPlease ensure app.py is located under the project root directory.\nDetails: {e}"
     )
     st.stop()
 
@@ -82,7 +82,7 @@ except ImportError as e:
 # 🎨 2. Page Configuration
 # ==========================================
 st.set_page_config(
-    page_title="RAG-Anything Pro (Single Doc Edition)",
+    page_title="SlideRAG (Single Doc Edition)",
     page_icon="📚",
     layout="wide",
 )
