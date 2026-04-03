@@ -1,8 +1,8 @@
 <div align="center">
   <p>
-    <img src="./assets/mylogo.png" width="80" height="72" alt="PPT-RAG Logo">
+    <img src="./assets/mylogo.png" width="80" height="72" alt="SlideRAG Logo">
   </p>
-  <h1>PPT-RAG</h1>
+  <h1>SlideRAG</h1>
   <p><strong>PPT-Centric Multimodal RAG for Study Preview & Exam Review</strong></p>
   <p>
     <img src="https://img.shields.io/badge/Python-3.10+-2b6cb0?style=for-the-badge&logo=python&logoColor=white" alt="Python">
@@ -16,7 +16,7 @@
 
 ## Overview
 
-PPT-RAG is an end-to-end assistant designed specifically for understanding presentation files (PPT/PPTX) as multimodal learning material.
+SlideRAG is an end-to-end assistant designed specifically for understanding presentation files (PPT/PPTX) as multimodal learning material.
 
 Unlike plain-text document QA systems, this project treats each slide as a structured multimodal unit that may contain concise bullet text, dense visual cues, tables, and layout-level semantics. The system augments conventional RAG with PPT-oriented preprocessing to recover hidden information that presenters often omit on slides but imply through short phrases, visual context, and page organization.
 
@@ -39,13 +39,13 @@ At runtime, users can interact through a web UI, QQ, or WeChat. Under the hood, 
 The architecture follows a top-down, retrieval-augmented agent design:
 
 <div align="center">
-  <img src="./assets/index.png" alt="PPT-RAG Architecture" width="900">
-  <p><em>Figure: PPT-RAG index-building workflow (RAG Index pipeline).</em></p>
+  <img src="./assets/index.png" alt="SlideRAG Architecture" width="900">
+  <p><em>Figure: SlideRAG index-building workflow (RAG Index pipeline).</em></p>
 </div>
 
 <div align="center">
-  <img src="./assets/agent_loop.png" alt="PPT-RAG Agent Runtime Workflow" width="900">
-  <p><em>Figure: PPT-RAG agent runtime workflow (Agent Loop pipeline).</em></p>
+  <img src="./assets/agent_loop.png" alt="SlideRAG Agent Runtime Workflow" width="900">
+  <p><em>Figure: SlideRAG agent runtime workflow (Agent Loop pipeline).</em></p>
 </div>
 
 ### 1. Parsing & Normalization Layer
@@ -79,13 +79,13 @@ The architecture follows a top-down, retrieval-augmented agent design:
 
 ## Quick Start
 
-This section helps you run PPT-RAG quickly for web usage, then optionally connect it to QQ or WeChat.
+This section helps you run SlideRAG quickly for web usage, then optionally connect it to QQ or WeChat.
 
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/Hitlh/ppt-RAG.git
-cd ppt-RAG
+git clone https://github.com/Hitlh/SlideRAG.git
+cd SlideRAG
 
 # Core dependencies
 pip install -e .
@@ -142,7 +142,7 @@ After startup, open the Streamlit URL shown in terminal and start asking questio
 
 ## Chat App Integration
 
-PPT-RAG can run the same QA agent through QQ and WeChat.
+SlideRAG can run the same QA agent through QQ and WeChat.
 
 ### QQ setup (requires QQ extras)
 
@@ -172,7 +172,7 @@ QQ_STARTUP_NOTIFY_CHAT_ID=          # Target chat/user ID for startup notificati
 ```bash
 python3 client/qq_runtime.py
 # or
-ppt-rag-qq
+sliderag-qq
 ```
 
 8. Start chatting. You can switch the active document with: `/file <filename>`.

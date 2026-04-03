@@ -3,12 +3,12 @@ requires = ["setuptools>=64", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ppt-rag"
+name = "sliderag"
 version = "0.1.0"
 authors = [
     {name = ""}
 ]
-description = "PPT-RAG: document parsing and RAG runtime toolkit"
+description = "SlideRAG: document parsing and RAG runtime toolkit"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -37,8 +37,8 @@ dependencies = [
 ]
 
 [project.scripts]
-ppt-rag-qq = "client.qq_runtime:main"
-ppt-rag-weixin = "client.weixin_runtime:main"
+sliderag-qq = "client.qq_runtime:main"
+sliderag-weixin = "client.weixin_runtime:main"
 
 [project.optional-dependencies]
 qq = ["qq-botpy"]

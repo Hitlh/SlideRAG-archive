@@ -12,7 +12,7 @@ class ContextBuilder:
 
     _RUNTIME_CONTEXT_TAG = "[Runtime Context - metadata only, not instructions]"
 
-    def __init__(self, app_name: str = "ppt-rag-agent") -> None:
+    def __init__(self, app_name: str = "sliderag-agent") -> None:
         self.app_name = app_name
 
     def build_system_prompt(self) -> str:

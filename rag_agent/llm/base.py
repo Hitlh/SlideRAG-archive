@@ -1,4 +1,4 @@
-"""LLM provider base abstractions for ppt-RAG agent."""
+"""LLM provider base abstractions for SlideRAG agent."""
 
 from __future__ import annotations
 

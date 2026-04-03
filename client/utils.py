@@ -89,7 +89,7 @@ def get_env_bool(name: str, default: bool) -> bool:
 
 
 def _child_pid_registry_path() -> Path:
-    return Path(tempfile.gettempdir()) / f"ppt_rag_streamlit_children_{os.getpid()}.json"
+    return Path(tempfile.gettempdir()) / f"sliderag_streamlit_children_{os.getpid()}.json"
 
 
 def _load_child_pids() -> list[int]:
@@ -168,7 +168,7 @@ def _cleanup_spawned_children():
 
 
 def register_cleanup_handlers_once():
-    marker_key = "PPT_RAG_CHILD_CLEANUP_REGISTERED_PID"
+    marker_key = "SLIDERAG_CHILD_CLEANUP_REGISTERED_PID"
     current_pid = str(os.getpid())
     if os.environ.get(marker_key) == current_pid:
         return
