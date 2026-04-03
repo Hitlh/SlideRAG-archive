@@ -8,7 +8,7 @@ async def main():
 
     load_dotenv()  # 加载环境变量配置
     # 设置 API 配置
-    api_key = "sk-45rj0IHWppQbdpwjOCuMYGUUg6rjU7u7NX8gJiXw83P0QGtE"
+    api_key = "sk-GPqvN7FUGToh5cIqFKzaY6eZuoUwRUpwHIuUGzip7uEpv5Uo"
     base_url = "https://yunwu.ai/v1"  # 可选
 
     # 创建 RAGAnything 配置
@@ -87,11 +87,13 @@ async def main():
     embedding_func = EmbeddingFunc(
         embedding_dim=3072,
         max_token_size=8192,
-        func=lambda texts: openai_embed(
+        send_dimensions=True,
+        func=lambda texts, embedding_dim=None: openai_embed.func(
             texts,
             model="text-embedding-3-large",
             api_key=api_key,
             base_url=base_url,
+            embedding_dim=embedding_dim,
         ),
     )
 
@@ -105,19 +107,19 @@ async def main():
     
     # 处理文档
     await rag.process_document_complete(
-        file_path="test2.pdf",
+        file_path="example1.pdf",
         output_dir="./output",
         parse_method="auto"
     )
     
     # 查询处理后的内容
     # 纯文本查询 - 基本知识库搜索
+    '''
     text_result = await rag.aquery(
         "请简要介绍储存转发这一交换模式",
         mode="hybrid"
     )
     print("文本查询结果:", text_result)
-    '''
     # 多模态查询 - 包含具体多模态内容的查询
     multimodal_result = await rag.aquery_with_multimodal(
         "分析这个性能数据并解释与现有文档内容的关系",

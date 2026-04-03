@@ -142,11 +142,13 @@ class RAGService:
         embedding_func = EmbeddingFunc(
             embedding_dim=EMBEDDING_DIM,
             max_token_size=EMBEDDING_MAX_TOKEN_SIZE,
-            func=lambda texts: openai_embed(
+            send_dimensions=True,
+            func=lambda texts, embedding_dim=None: openai_embed.func(
                 texts,
                 model=EMBEDDING_MODEL,
                 api_key=self.api_key,
                 base_url=self.base_url,
+                embedding_dim=embedding_dim,
             ),
         )
 

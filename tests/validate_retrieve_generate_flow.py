@@ -126,11 +126,13 @@ def _build_rag(api_key: str, base_url: str, model: str, embedding_model: str, wo
     embedding_func = EmbeddingFunc(
         embedding_dim=3072,
         max_token_size=8192,
-        func=lambda texts: openai_embed(
+        send_dimensions=True,
+        func=lambda texts, embedding_dim=None: openai_embed.func(
             texts,
             model=embedding_model,
             api_key=api_key,
             base_url=base_url,
+            embedding_dim=embedding_dim,
         ),
     )
 

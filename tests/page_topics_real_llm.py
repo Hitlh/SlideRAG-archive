@@ -81,11 +81,13 @@ def build_embedding_func(api_key: str, base_url: str | None):
     return EmbeddingFunc(
         embedding_dim=3072,
         max_token_size=8192,
-        func=lambda texts: openai_embed(
+        send_dimensions=True,
+        func=lambda texts, embedding_dim=None: openai_embed.func(
             texts,
             model="text-embedding-3-large",
             api_key=api_key,
             base_url=base_url,
+            embedding_dim=embedding_dim,
         ),
     )
 

@@ -155,11 +155,13 @@ def build_rag_instance(settings: RuntimeCoreSettings):
     embedding_func = EmbeddingFunc(
         embedding_dim=settings.embedding_dim,
         max_token_size=settings.embedding_max_token_size,
-        func=lambda texts: openai_embed(
+        send_dimensions=True,
+        func=lambda texts, embedding_dim=None: openai_embed.func(
             texts,
             model=settings.embedding_model,
             api_key=settings.openai_api_key,
             base_url=settings.openai_base_url,
+            embedding_dim=embedding_dim,
         ),
     )
 
