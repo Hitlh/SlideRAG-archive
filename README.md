@@ -3,6 +3,7 @@
     <img src="./assets/mylogo.png" width="80" height="72" alt="SlideRAG Logo">
   </p>
   <h1>SlideRAG</h1>
+  <p><strong>English</strong> | <a href="./README_zh.md">简体中文</a></p>
   <p><strong>PPT-Centric Multimodal RAG for Study Preview & Exam Review</strong></p>
   <p>
     <img src="https://img.shields.io/badge/Python-3.10+-2b6cb0?style=for-the-badge&logo=python&logoColor=white" alt="Python">
@@ -13,6 +14,15 @@
 </div>
 
 ---
+
+## 🎬 Demo Showcase
+
+This video gives a product-style walkthrough of SlideRAG: it highlights the core capabilities of the system and shows the full user experience from uploading slide files to exploring extracted insights and chatting with the assistant.
+
+<div align="center">
+  <video src="./assets/demo.mp4" controls width="900"></video>
+  <p><em>SlideRAG product showcase and user workflow recording.</em></p>
+</div>
 
 ## 🌟 Overview
 
@@ -115,8 +125,8 @@ OPENAI_API_KEY=your_openai_api_key
 OPENAI_BASE_URL=your_base_url
 
 # Text and vision models used by SlideRAG pipeline
-TEXT_LLM_MODEL=gpt-4o-mini
-VLM_MODEL=gpt-4o
+TEXT_LLM_MODEL=gpt-5.4
+VLM_MODEL=gpt-5.4
 ```
 
 #### 2.2 Agent model provider
@@ -124,7 +134,7 @@ VLM_MODEL=gpt-4o
 ```env
 # Agent provider for rag_agent loop: openai | anthropic
 AGENT_PROVIDER=openai
-AGENT_MODEL=gpt-4o
+AGENT_MODEL=gpt-5.4
 
 # Anthropic provider settings (only required when AGENT_PROVIDER=anthropic)
 # If empty, runtime may fall back to OPENAI_API_KEY / OPENAI_BASE_URL.
