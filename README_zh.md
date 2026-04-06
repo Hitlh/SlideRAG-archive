@@ -19,11 +19,6 @@
 
 这段视频以产品化视角展示了 SlideRAG 的核心能力，并完整演示了用户侧使用流程：从上传课件、查看解析结果，到围绕 PPT 内容进行多轮问答。
 
-<div align="center">
-  <video src="./assets/demo.mp4" controls width="900"></video>
-  <p><em>SlideRAG 功能介绍与用户使用录屏。</em></p>
-</div>
-
 ## 🌟 项目概览
 
 🎓 SlideRAG 是一个面向演示文稿（PPT/PPTX）理解场景的端到端智能助手，专注于把课件作为多模态学习材料进行检索与问答。

@@ -19,11 +19,6 @@
 
 This video gives a product-style walkthrough of SlideRAG: it highlights the core capabilities of the system and shows the full user experience from uploading slide files to exploring extracted insights and chatting with the assistant.
 
-<div align="center">
-  <video src="./assets/demo.mp4" controls width="900"></video>
-  <p><em>SlideRAG product showcase and user workflow recording.</em></p>
-</div>
-
 ## 🌟 Overview
 
 🎓 SlideRAG is an end-to-end assistant designed specifically for understanding presentation files (PPT/PPTX) as multimodal learning material.
