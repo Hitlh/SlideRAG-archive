@@ -19,9 +19,7 @@
 
 This video gives a product-style walkthrough of SlideRAG: it highlights the core capabilities of the system and shows the full user experience from uploading slide files to exploring extracted insights and chatting with the assistant.
 
-<div align="center">
-  <a href="https://github.com/user-attachments/assets/f7fda1e1-24a3-45e6-a032-7c51392951bb">Watch Demo Video</a>
-</div>
+https://github.com/user-attachments/assets/f7fda1e1-24a3-45e6-a032-7c51392951bb
 
 ## 🌟 Overview
 

@@ -19,9 +19,7 @@
 
 这段视频以产品化视角展示了 SlideRAG 的核心能力，并完整演示了用户侧使用流程：从上传课件、查看解析结果，到围绕 PPT 内容进行多轮问答。
 
-<div align="center">
-  <a href="https://github.com/user-attachments/assets/f7fda1e1-24a3-45e6-a032-7c51392951bb">点击查看演示视频</a>
-</div>
+https://github.com/user-attachments/assets/f7fda1e1-24a3-45e6-a032-7c51392951bb
 
 ## 🌟 项目概览
 
