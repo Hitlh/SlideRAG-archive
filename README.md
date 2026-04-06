@@ -30,7 +30,7 @@
 ## 🎬 Demo Showcase
 This video gives a product-style walkthrough of SlideRAG, from file upload and index building to evidence-grounded Q&A.
 
-https://github.com/user-attachments/assets/f7fda1e1-24a3-45e6-a032-7c51392951bb
+https://github.com/user-attachments/assets/60da5da7-9c1b-414b-8ae9-357c42e07031
 
 ## :sparkles: Key Features
 - 🖼️ **PPT-first multimodal RAG pipeline**: Uses a unified multimodal parser and a graph-and-vector hybrid retrieval engine to support grounded QA across text, images, tables, and equations.
